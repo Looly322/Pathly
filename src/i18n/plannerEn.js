@@ -1,4 +1,5 @@
 export default {
+amapNotConfigured:'Domestic place services are not configured. Restore the AMap frontend and backend configuration for this checkout and restart; retrying alone will not fix it.',
 apiNotDeployed:'The search API is missing or returned a web page. Deploy the Python API and retry.',otmKeyMissing:'Set OPEN_TRIP_MAP_API_KEY in the deployment environment and redeploy.',apiTimeout:'Search timed out. Please retry shortly.',apiUnavailable:'Cannot reach the search service. Check your connection or retry shortly.',
 otmAuth:'OpenTripMap authentication failed. Check the backend key.',otmLimit:'The place service has reached its request limit. Please retry later.',outskirts:'Outskirts (over 8 km from the center); included only when marked must-visit.',
  estimatedWalking:'Estimated walking load {n} km (not road distance)',
