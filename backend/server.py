@@ -81,6 +81,18 @@ class Handler(BaseHTTPRequestHandler):
                 import time
                 REQUEST_DEADLINE.at=time.monotonic()+20
                 data = normalize_media(get_presentation(params),params)
+            elif url.path == '/api/assistant/tools':
+                from assistant_tools import registry
+                data = {'tools': registry.schemas(), 'modelConfigured': False}
+            elif url.path == '/api/assistant/run':
+                from assistant_tools import dispatch
+                from global_places import REQUEST_DEADLINE
+                import time
+                REQUEST_DEADLINE.at=time.monotonic()+22
+                try:
+                    data=dispatch(params)
+                except (ValueError, KeyError, TypeError):
+                    raise ApiError('INVALID_TOOL_ARGUMENTS', 400)
             elif url.path == '/api/health':
                 data = {'ok': True}
             else:
