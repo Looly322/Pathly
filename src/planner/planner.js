@@ -1,3 +1,4 @@
+import {constrainedOrdering} from './constrainedOrdering.js';
 import {sightseeingEligible} from './attractionEligibility.js';
 import {visitDuration,withVisitProfile,collapseContained,containedBy} from './visitDuration.js';
 import {assignRestaurants} from './dining.js';
@@ -180,6 +181,15 @@ export function generateItineraries(candidatePlaces,settings){
       const ordered=orderDailyRoute(selected,{cost:(a,b)=>travelBetween(a,b,daySettings).minutes,origin:settings.hotel});
       const optimized=scheduleDay(ordered,daySettings,pace,food.filter(p=>!used.has(p.id)));
       if(!optimized.conflicts.length){selected=ordered;schedule=optimized;}
+      // Optimize the executable schedule, not just geographic distance. Keep the
+      // complete stop set and feed every trial through the existing constraints.
+      const constrained=constrainedOrdering(selected,{
+        evaluate:items=>scheduleDay(items,daySettings,pace,food.filter(p=>!used.has(p.id))),
+        score:trial=>trial.fatigue.travel+visitTimingPenalty(trial.events),
+        accept:(before,after)=>preservesLocks(before,after,daySettings),
+        maxEvaluations:720,
+      });
+      selected=constrained.items;schedule=constrained.schedule;
       selected.forEach(p=>used.add(p.id));schedule.usedFood.forEach(id=>used.add(id));
       days.push({...schedule,day:day+1,date:`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`,underfilled:selected.length<2&&!selected.some(p=>p.visit?.fullDay),availableCount:available.length});
     }

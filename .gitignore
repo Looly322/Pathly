@@ -34,3 +34,5 @@ recovery/paris-search.json
 # User-supplied video stays local; no publication authorization assumed.
 public/videos/pathly-journey-nov17.mp4
 public/videos/pathly-journey-nov17-poster.webp
+
+node_modules
