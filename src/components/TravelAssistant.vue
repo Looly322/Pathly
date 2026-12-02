@@ -1,4 +1,6 @@
 <script setup>
+import {shared} from '../collaboration/session.js';
+import {supabase} from '../vendor/cairn/client.js';
 import {ref,onMounted,onBeforeUnmount,computed} from 'vue';
 import {weatherCoordinates} from '../services/weatherService.js';
 import {clock} from '../planner/planner.js';
@@ -12,7 +14,8 @@ onMounted(async()=>{try{status.value=await fetch('/api/assistant/status').then(j
 function cancel(){controller?.abort();preview.value=null;}
 async function submit(){if(!status.value.enabled||busy.value||!task.value.trim())return;busy.value=true;preview.value=null;trace.value=[];error.value='';controller=new AbortController();const base=fingerprint(props.plan,props.settings),before=summarize(props.plan,props.settings);
  try{let point;try{point=weatherCoordinates(props.destination);}catch{point={};}
- const result=await fetch('/api/assistant/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:task.value,plan:props.plan,settings:props.settings,candidates:props.candidates,weatherPoint:point,conversation:conversation.value.slice(-6)}),signal:controller.signal}).then(json);
+ const headers={'Content-Type':'application/json'};if(shared.id){const {data}=await supabase.auth.getSession();if(!data.session)throw Error('EDIT_FORBIDDEN');headers.Authorization='Bearer '+data.session.access_token;}
+ const result=await fetch('/api/assistant/plan',{method:'POST',headers,body:JSON.stringify({sharedTripId:shared.id,task:task.value,plan:props.plan,settings:props.settings,candidates:props.candidates,weatherPoint:point,conversation:conversation.value.slice(-6)}),signal:controller.signal}).then(json);
  if(result.modelUsed!==true)throw Error('AI_INVALID_RESPONSE');if(!disposed){preview.value={...result,base,before};trace.value=result.trace;conversation.value.push({role:'user',content:task.value},{role:'assistant',content:'以下仅为尚未确认的草稿：'+result.summary});}
  }catch(e){if(!disposed)error.value=e.name==='AbortError'?'已停止等待，正式行程没有变化。':editMessage(e);}finally{if(!disposed)busy.value=false;}}
 const after=computed(()=>preview.value?summarize(preview.value.plan,preview.value.settings):null);

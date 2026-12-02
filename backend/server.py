@@ -29,6 +29,8 @@ class Handler(BaseHTTPRequestHandler):
             payload=json.loads(self.rfile.read(size))
             if urlparse(self.path).path=='/api/assistant/plan':
                 from assistant_runtime import run_plan
+                from shared_access import require_shared_editor
+                require_shared_editor(payload,self.headers.get('Authorization'))
                 data=run_plan(payload)
             else:data=next_action(payload)
             status=200

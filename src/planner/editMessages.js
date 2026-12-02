@@ -1,6 +1,7 @@
 // Internal codes stay in tests/logs; people get a reason and a next step.
 export function editMessage(error){
  const code=String(error?.message||error||'');
+ if(/EDIT_FORBIDDEN|SHARED_ACCESS|SHARED_SERVICE/.test(code))return '无法确认共享旅行的编辑权限，正式行程没有变化。请重新登录或联系创建者。';
  if(/AI_NOT_CONFIGURED|PLANNER_RUNTIME_UNAVAILABLE/.test(code))return '旅行助手尚未连接完整服务，请先完成后端配置。你仍可直接编辑行程卡片。';
  if(/AI_BUSY|RATE|LIMIT/.test(code))return '本次处理已停止，正式行程没有变化。请稍后再试，或把需求拆成更小的调整。';
  if(/AI_PROVIDER|AI_EXECUTION|AI_INVALID/.test(code))return '助手暂时没能给出可靠的修改方案。原行程已保留，请稍后重试。';

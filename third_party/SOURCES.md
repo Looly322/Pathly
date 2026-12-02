@@ -62,3 +62,14 @@ Compass、OR-Tools 的源码审计及正式接入仍未完成。本轮没有把�
 TREK 仍为 AGPL 设计参考，未复制其源码。TRIP 的 Angular route-manager.service.ts 以 signals/Leaflet 管理路线、标签与高亮；现有 AMap + MapLibre 联动已覆盖实际需要，未将它包装成“已移植”。trip-planner scheduleDay 营业时间检查较弱，保留 Pathly 约束排程。
 
 Photon 只是实际服务接入，不是源码移植：[官方 API 文档](https://github.com/komoot/photon/blob/master/docs/api-v1.md)。固定公共端点、限制结果与半径、核对国家及角色，保留 OSM 署名；公共实例不保证可用性。
+
+## Cairn 协作升级（2026-12-02）
+
+- 上游 https://github.com/thkleinert/cairn ，浅克隆目录 `/Users/conths/Documents/ChatGPT/Pathly-References/cairn`，固定提交 `c464fb493048fbab71f4473ea5a943cb876584d4`。MIT，Copyright (c) 2026 Thomas Kleinert，完整许可 `third_party/Cairn-MIT.txt`。
+- 实际直接复用：`supabase/schema.sql` 的 trips/trip_members/trip_invites 数据结构、owner 自动入组触发器、auth_uid/is_trip_member/is_trip_editor、create_trip、get_trip_members、remove_collaborator、create/get/accept/revoke_trip_invite 全套 RPC 与相关 RLS/列权限，组成 `supabase/migrations/001_cairn_collaboration.sql`，不是重写几项类似函数。
+- 必要修改：uuid_generate_v4 改 gen_random_uuid 避免扩展 search_path；accept_trip_invite 加 FOR UPDATE 防止同链接并发重复领取；收紧 PUBLIC/anon execute、禁直接写成员表；未安装匿名共享旅行 RPC，用户需加入计划。schema 按一个新项目上的事务安装。
+- `src/hooks/useAuth.ts` 完整生命周期/密码恢复/其他会话退出流程移植至 `src/vendor/cairn/auth.js`（Vue refs 替代 React hooks）。`src/lib/supabase.ts` 的客户端创建/开放注册查询适配到 client.js；浏览器拒绝管理密钥。
+- useTrips/useCollaborators 的旅行列表、成员查询、邀请与撤销 RPC 流程适配到 trips.js；邀请直接调用上游 SQL 而非带管理员权限的新账号 provision Edge Function，采用 Supabase 自助注册。原始 hooks 留于 third_party/cairn-upstream 供来源核对，不作为 React 运行依赖。
+- Pathly 自主适配明确分开：002_pathly_documents.sql 的完整多日快照、版本化 CAS、行锁、历史和轻量 Realtime 信号；src/collaboration/session.js 对接已有编辑器，处理版本冲突、本机草稿备份、刷新/重连回补；CloudAccount/SharedTripBar 是保持原视觉的新 Vue 组件。没有声称将 Cairn 的整个 usePlaces、Mapbox 地图、讨论模块或 React UI 原样移植。
+- 官方 SDK `@supabase/supabase-js` 固定 npm `2.108.2`，MIT；完整 auth/database/realtime SDK 通过依赖集成，不自制密码/JWT/WebSocket 栈。lockfile 固定 tarball 与 integrity，许可在 Supabase-js-MIT.txt。原 recovery node_modules 不再被升级目录安装操作复用，已复制为独立依赖目录。
+- TREK 仍未复制 AGPL 源码。Cairn 是本轮可兼容的首选。TripWeave 原执行子系统保留，未新增另一套 Agent；等待真实 Key。共享模型请求的 Supabase JWT 角色校验由 backend/shared_access.py 执行，最后写入仍受数据库权限和版本约束。
