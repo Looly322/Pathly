@@ -26,3 +26,18 @@ class AssistantHttpTest(unittest.TestCase):
             urlopen(self.url+'/api/assistant/run?tool=exec',timeout=3)
         self.assertEqual(caught.exception.code,400)
         caught.exception.close()
+
+    def test_disabled_model_and_invalid_post(self):
+        import os
+        from unittest.mock import patch
+        from urllib.request import Request
+        with patch.dict(os.environ,{},clear=True):
+            with urlopen(self.url+'/api/assistant/status') as response:
+                self.assertFalse(json.load(response)['enabled'])
+            for body,code in [(b'{"task":"hello"}',503),(b'bad-json',400),(b'',413)]:
+                request=Request(self.url+'/api/assistant/step',data=body,headers={'Content-Type':'application/json'})
+                with self.assertRaises(HTTPError) as caught:urlopen(request,timeout=3)
+                self.assertEqual(caught.exception.code,code);caught.exception.close()
+            request=Request(self.url+'/api/assistant/step',data=b'{}',headers={'Origin':'https://untrusted.example'})
+            with self.assertRaises(HTTPError) as caught:urlopen(request,timeout=3)
+            self.assertEqual(caught.exception.code,403);caught.exception.close()

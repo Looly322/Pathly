@@ -28,3 +28,13 @@ moveStop 保留深复制、删除源项、插入目标项的核心结构；将 d
 ## 尚未覆盖
 
 Compass、OR-Tools 的源码审计及正式接入仍未完成。本轮没有把“读过相关文件”扩大描述为逐行审计整个仓库，也没有宣称已本地运行上游完整应用。
+
+## 阶段三增量：可确认的工具调用闭环
+
+继续基于同一 TripWeave 提交审阅 `backend/app/core/agent.py` 的 `HandwrittenAgent.run`、`AgentOutputParser`，以及 `backend/app/domain/hybrid_planner.py` 的确定性快路径和 ReAct fallback。本轮没有引入上游 Agent 框架、并发规划层或整套供应商服务。
+
+- `backend/app/core/llm.py` → `backend/vendor/tripweave/llm.py`：MIT 客户端实际复用。改为 Pathly 环境加载，移除默认供应商与默认模型，默认超时 25 秒，限制输出 token，隐藏供应商错误正文，不返回 reasoning_content。
+- `backend/app/core/types.py` → `backend/vendor/tripweave/types.py`：原样保留数据结构，当前使用 `ChatMessage`。完整 MIT 许可仍在 `TripWeave-MIT.txt`。
+- `backend/assistant_agent.py` 与 `src/assistant/session.js` 为 Pathly 自主适配：沿用 JSON action / observation 的交互协议，将真实模型请求留在后端，将确定性 Vue/JavaScript 规划工具留在前端。每次会话创建独立草稿，最多 8 轮；成功读取当前计划后才允许修改；模型结束时强制执行独立校验；最后需用户确认。失败的工具调用不伪报成功。
+- `hybrid_planner.py` 的“确定性执行优先”思想落实为人工编辑与模型共用的确定性工具，不复制第二套路线、天气、缓存和行程生成逻辑。
+- TREK / TRIP 仍仅参考交互设计，未新增其源码拷贝。`constrainedOrdering`、优化对比与独立行程校验是 Pathly 原有/自主代码，不能归因为 TripWeave 或 OR-Tools。

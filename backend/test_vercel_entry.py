@@ -4,7 +4,7 @@ from pathlib import Path
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
-from urllib.request import urlopen
+from urllib.request import urlopen, Request
 from unittest.mock import patch
 
 class VercelEntryTests(unittest.TestCase):
@@ -21,4 +21,8 @@ class VercelEntryTests(unittest.TestCase):
                 with urlopen(base+'/api/pathly?__path=destinations%2Fsearch&q=Paris%2C+France') as r:
                     self.assertEqual(json.load(r)['destinations'][0]['name'],'Paris')
                 resolver.assert_called_once_with('Paris, France')
+            with patch('assistant_agent.next_action',return_value={'modelUsed':False,'testOnly':True}) as action:
+                request=Request(base+'/api/pathly?__path=assistant%2Fstep',data=b'{"task":"test"}',headers={'Content-Type':'application/json'})
+                with urlopen(request) as r:self.assertTrue(json.load(r)['testOnly'])
+                action.assert_called_once_with({'task':'test'})
         finally:server.shutdown();server.server_close();worker.join()

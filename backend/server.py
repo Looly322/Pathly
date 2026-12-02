@@ -16,6 +16,26 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_POST(self):
+        if urlparse(self.path).path != '/api/assistant/step':
+            self.send_error(404);return
+        origin=self.headers.get('Origin')
+        if origin and urlparse(origin).netloc != self.headers.get('Host'):
+            self.send_error(403);return
+        try:
+            size=int(self.headers.get('Content-Length','0'))
+            if not 0<size<=200000:raise ApiError('INVALID_BODY_SIZE',413)
+            from assistant_agent import next_action
+            data=next_action(json.loads(self.rfile.read(size)))
+            status=200
+        except ApiError as error:status,data=error.status,{'error':str(error)}
+        except (ValueError,TypeError):status,data=400,{'error':'INVALID_JSON'}
+        except Exception:status,data=500,{'error':'INTERNAL_ERROR'}
+        body=json.dumps(data,ensure_ascii=False).encode()
+        self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8')
+        self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(body)))
+        self.end_headers();self.wfile.write(body)
+
     def do_GET(self):
         url = urlparse(self.path)
         params = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -81,6 +101,9 @@ class Handler(BaseHTTPRequestHandler):
                 import time
                 REQUEST_DEADLINE.at=time.monotonic()+20
                 data = normalize_media(get_presentation(params),params)
+            elif url.path == '/api/assistant/status':
+                from assistant_agent import configuration
+                data=configuration()
             elif url.path == '/api/assistant/tools':
                 from assistant_tools import registry
                 data = {'tools': registry.schemas(), 'modelConfigured': False}
