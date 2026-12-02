@@ -1,56 +1,22 @@
 <script setup>
 import {ref,onMounted,onBeforeUnmount,computed} from 'vue';
-import {samePlace} from '../planner/identity.js';
-import {sightseeingEligible} from '../planner/attractionEligibility.js';
 import {weatherCoordinates} from '../services/weatherService.js';
 import {clock} from '../planner/planner.js';
-import {createSession,runAssistant,fingerprint,summarize} from '../assistant/session.js';
-const props=defineProps({plan:Object,settings:Object,candidates:Array,destination:Object});
-const emit=defineEmits(['apply']);
-const status=ref({enabled:false,message:'正在检查模型配置…'}),task=ref(''),busy=ref(false),error=ref(''),trace=ref([]),preview=ref(null);
-const action=ref('move_place'),placeId=ref(''),replacementId=ref(''),dayIndex=ref(0),position=ref(1);
-let controller,disposed=false;
-const activePlaces=computed(()=>props.plan.days.flatMap(d=>d.items.map(i=>i.place)));
-const available=computed(()=>props.candidates.filter(p=>sightseeingEligible(p,props.settings)&&!activePlaces.value.some(q=>samePlace(q,p))));
-const names={get_current_plan:'读取当前计划',get_weather:'查询真实天气',search_alternatives:'搜索候选景点',remove_place:'删除景点',replace_place:'替换景点',add_place:'添加景点',move_place:'调整顺序 / 跨天移动',lock_place:'锁定必去景点',optimize_day:'约束路线优化',validate_plan:'校验修改后的计划'};
-async function readJson(response){const data=await response.json();if(!response.ok)throw Error(data.error||'服务不可用');return data;}
-onMounted(async()=>{try{const data=await fetch('/api/assistant/status').then(readJson);if(!disposed)status.value=data;}catch{status.value={enabled:false,message:'助手服务未连接，请启动后端；手动编辑仍可使用。'};}});
-onBeforeUnmount(()=>{disposed=true;controller?.abort();});
-function cancel(){controller?.abort();preview.value=null;error.value='';}
-async function weather(){const raw=Number.isFinite(props.destination?.latitude)?props.destination:props.destination?.city||props.settings.hotel;
- const p=weatherCoordinates(raw||{});
- if(!Number.isFinite(p?.latitude)||!Number.isFinite(p?.longitude))throw Error('目的地坐标缺失，无法查询天气');
- const data=await fetch(`/api/assistant/run?tool=get_weather&latitude=${p.latitude}&longitude=${p.longitude}`,{signal:controller?.signal}).then(readJson);
- return {source:data.result.source,timezone:data.result.timezone,fetchedAt:data.result.fetchedAt,daily:data.result.daily};
-}
-async function submit(){
- if(!status.value.enabled||busy.value||!task.value.trim())return;
- preview.value=null;error.value='';trace.value=[];busy.value=true;controller=new AbortController();
- const base=fingerprint(props.plan,props.settings),before=summarize(props.plan,props.settings);
- try{
-  const result=await runAssistant({task:task.value,plan:props.plan,settings:props.settings,candidates:props.candidates,weather,signal:controller.signal,
-   onTrace:item=>trace.value.push(item),step:(body,signal)=>fetch('/api/assistant/step',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal}).then(readJson)});
-  if(!disposed)preview.value={...result,base,before};
- }catch(e){if(!disposed)error.value=e.name==='AbortError'?'已取消，正式行程未修改。':e.message;}
- finally{if(!disposed)busy.value=false;}
-}
-async function manual(){
- preview.value=null;error.value='';trace.value=[];
- const base=fingerprint(props.plan,props.settings),before=summarize(props.plan,props.settings);
- const session=createSession(props.plan,props.settings,props.candidates);
- const args=action.value==='optimize_day'?{dayIndex:Number(dayIndex.value)}:{placeId:placeId.value};
- if(['move_place','add_place'].includes(action.value))Object.assign(args,{dayIndex:Number(dayIndex.value),position:Number(position.value)-1});
- if(action.value==='replace_place')args.replacementId=replacementId.value;
- try{await session.execute(action.value,args);const validation=await session.execute('validate_plan');
-  preview.value={plan:session.plan,settings:session.settings,base,before,validation,summary:'手动修改预览（未调用模型）'};
- }catch(e){error.value='未修改：'+e.message;}
-}
+import {fingerprint,summarize} from '../assistant/session.js';
+import {editMessage,warningMessage} from '../planner/editMessages.js';
+const props=defineProps({plan:Object,settings:Object,candidates:Array,destination:Object});const emit=defineEmits(['apply']);
+const status=ref({enabled:false,message:'正在检查助手连接…'}),task=ref(''),busy=ref(false),error=ref(''),preview=ref(null),trace=ref([]),conversation=ref([]);let controller,disposed=false;
+const names={get_current_plan:'查看当前行程',get_weather:'核对目的地天气',search_alternatives:'寻找适合的替代景点',remove_place:'调整景点安排',replace_place:'替换景点',add_place:'加入新景点',move_place:'调整顺序与日期',lock_place:'保留必去安排',optimize_day:'优化当天路线',validate_plan:'校验时间与约束'};
+async function json(r){const d=await r.json();if(!r.ok)throw Error(d.error||'SERVICE_UNAVAILABLE');return d;}
+onMounted(async()=>{try{status.value=await fetch('/api/assistant/status').then(json);}catch{status.value={enabled:false,message:'暂未连接助手服务，行程卡片仍可正常编辑。'};}});onBeforeUnmount(()=>{disposed=true;controller?.abort();});
+function cancel(){controller?.abort();preview.value=null;}
+async function submit(){if(!status.value.enabled||busy.value||!task.value.trim())return;busy.value=true;preview.value=null;trace.value=[];error.value='';controller=new AbortController();const base=fingerprint(props.plan,props.settings),before=summarize(props.plan,props.settings);
+ try{let point;try{point=weatherCoordinates(props.destination);}catch{point={};}
+ const result=await fetch('/api/assistant/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:task.value,plan:props.plan,settings:props.settings,candidates:props.candidates,weatherPoint:point,conversation:conversation.value.slice(-6)}),signal:controller.signal}).then(json);
+ if(result.modelUsed!==true)throw Error('AI_INVALID_RESPONSE');if(!disposed){preview.value={...result,base,before};trace.value=result.trace;conversation.value.push({role:'user',content:task.value},{role:'assistant',content:'以下仅为尚未确认的草稿：'+result.summary});}
+ }catch(e){if(!disposed)error.value=e.name==='AbortError'?'已停止等待，正式行程没有变化。':editMessage(e);}finally{if(!disposed)busy.value=false;}}
 const after=computed(()=>preview.value?summarize(preview.value.plan,preview.value.settings):null);
-function confirm(){const p=preview.value;if(!p)return;if(p.base!==fingerprint(props.plan,props.settings)){error.value='原行程或交通数据已变化，请重新生成预览。';preview.value=null;return;}emit('apply',p);preview.value=null;}
+function confirm(){if(preview.value.base!==fingerprint(props.plan,props.settings)){error.value='行程或交通数据已更新，请重新生成修改建议。';preview.value=null;return;}emit('apply',preview.value);conversation.value.push({role:'assistant',content:'用户已确认上一份草稿；以最新行程工具结果为准。'});preview.value=null;}
 </script>
-<template><section class="workbench-panel" aria-label="AI旅行助手"><header><div><span class="section-kicker">TRAVEL ASSISTANT</span><h2>和你的行程商量一下</h2></div><span>{{status.enabled?'真实模型已启用':'AI 未配置'}}</span></header><p class="estimate-note">{{status.message}} 修改只发生在草稿，确认后才更新正式行程。请求会将当前行程摘要发送给已配置的模型服务。</p>
-<form @submit.prevent="submit"><label for="assistant-request">你想怎样调整？</label><textarea id="assistant-request" v-model="task" maxlength="2000" placeholder="例如：把第二天的博物馆移到第一天下午，酒店和锁定景点保持不变。" :disabled="busy"></textarea><div class="trip-actions"><button class="primary" :disabled="!status.enabled||busy||!task.trim()">{{busy?'正在调用工具…':'生成修改预览'}}</button><button v-if="busy" type="button" class="outline" @click="cancel">停止</button></div></form>
-<ol v-if="trace.length" class="tool-trace" aria-label="工具执行记录"><li v-for="(item,i) in trace" :key="i">{{names[item.tool]||item.tool}} · {{item.ok?'执行完成':'未通过'}}<span v-if="item.error">：{{item.error}}</span></li></ol>
-<details :open="!status.enabled"><summary>手动编辑工作台 · 无需模型</summary><div class="workbench-fields"><label>操作<select aria-label="操作" v-model="action" :disabled="busy"><option v-for="key in ['add_place','remove_place','replace_place','move_place','lock_place','optimize_day']" :key="key" :value="key">{{names[key]}}</option></select></label><label v-if="action!=='optimize_day'">景点<select aria-label="景点" v-model="placeId" :disabled="busy"><option value="">选择景点</option><option v-for="p in action==='add_place'?available:activePlaces" :key="p.id" :value="p.id">{{p.name}}</option></select></label><label v-if="action==='replace_place'">替代景点<select v-model="replacementId"><option value="">选择替代地点</option><option v-for="p in available" :key="p.id" :value="p.id">{{p.name}}</option></select></label><label v-if="['move_place','add_place','optimize_day'].includes(action)">目标日期<select aria-label="目标日期" v-model="dayIndex"><option v-for="(d,i) in plan.days" :key="d.date" :value="i">{{d.date}}</option></select></label><label v-if="['move_place','add_place'].includes(action)">插入位置（从 1 开始）<input v-model.number="position" type="number" min="1" :max="(plan.days[Number(dayIndex)]?.items.length||0)+1"></label></div><button class="outline" :disabled="busy" @click="manual">预览手动修改</button></details>
-<p v-if="error" role="alert" class="workbench-error">{{error}}</p>
-<div v-if="preview" class="change-preview" aria-label="修改预览"><h3>确认前，看看有哪些变化</h3><p>{{preview.summary}}</p><div class="preview-columns"><section><h4>修改前</h4><div v-for="d in preview.before.days" :key="d.date"><strong>{{d.date}}</strong><ol><li v-for="p in d.stops" :key="p.id">{{p.name}} {{p.locked?'🔒':''}} · {{clock(p.start)}}—{{clock(p.end)}}</li></ol></div></section><section><h4>修改后</h4><div v-for="d in after.days" :key="d.date"><strong>{{d.date}}</strong><ol><li v-for="p in d.stops" :key="p.id">{{p.name}} {{p.locked?'🔒':''}} · {{clock(p.start)}}—{{clock(p.end)}}</li></ol></div></section></div><p>约束校验：{{preview.validation.valid?'通过':'未通过'}}。酒店保持不变。</p><details v-if="preview.validation.warnings.length"><summary>查看待核实信息（{{preview.validation.warnings.length}}）</summary><p v-for="w in [...new Set(preview.validation.warnings)]" :key="w">{{w}}</p></details><div class="trip-actions"><button class="primary" :disabled="!preview.validation.valid||busy" @click="confirm">确认更新行程</button><button class="outline" @click="cancel">放弃修改</button></div></div></section></template>
+<template><details class="assistant-journal" aria-label="AI旅行助手"><summary><span>✧ 和行程商量一下</span><small>{{status.enabled?'旅行助手已连接':'尚未连接模型 · 可直接编辑下方行程'}}</small></summary><p>{{status.message}} 修改会先供你确认。请求会把当前行程与候选地点发给已配置的模型服务。</p><form @submit.prevent="submit"><label for="assistant-request">你想怎样调整？</label><textarea id="assistant-request" v-model="task" maxlength="2000" :disabled="busy" placeholder="例如：保留酒店和卢浮宫，雨天多安排室内活动。"/><button class="primary" :disabled="!status.enabled||busy||!task.trim()">{{busy?'正在梳理你的行程…':'看看修改建议'}}</button><button v-if="busy" type="button" class="text-button" @click="cancel">停止等待</button></form><p v-if="busy">助手正在核对资料并调用规划工具；没有确认前，不会改动正式行程。停止等待不一定能撤销已发出的模型请求。</p><p v-if="error" role="alert">{{error}}</p><ol v-if="trace.length" class="tool-trace"><li v-for="(t,i) in trace" :key="i">{{names[t.tool]||'处理旅行需求'}} · {{t.ok?'完成':'需要调整'}}</li></ol><div v-if="preview" class="change-preview"><h3>{{preview.summary}}</h3><div class="preview-columns"><section v-for="[label,value] in [['修改前',preview.before],['修改后',after]]" :key="label"><h4>{{label}}</h4><div v-for="day in value.days" :key="day.date"><strong>{{day.date}}</strong><ol><li v-for="s in day.stops" :key="s.id">{{s.name}} {{s.locked?'🔒':''}} · {{clock(s.start)}}–{{clock(s.end)}}</li></ol></div></section></div><p v-for="w in [...new Set(preview.validation.warnings.map(warningMessage))]" :key="w">{{w}}</p><button class="primary" :disabled="!preview.validation.valid" @click="confirm">确认更新行程</button><button class="text-button" @click="cancel">保留原行程</button></div></details></template>
+<style scoped>.assistant-journal{border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:22px 0;margin:24px 0;color:var(--text-primary)}summary{cursor:pointer;display:flex;justify-content:space-between;gap:20px;font-family:serif;font-size:23px}small{font:13px sans-serif;color:var(--text-secondary)}p,li{font-size:14px;line-height:1.8}label{display:block}textarea{display:block;width:100%;box-sizing:border-box;min-height:90px;margin:12px 0;padding:14px;background:var(--surface);border:1px solid var(--border);border-radius:8px;font:inherit}[role=alert]{color:#914632}@media(max-width:650px){summary{flex-direction:column;gap:8px}}</style>

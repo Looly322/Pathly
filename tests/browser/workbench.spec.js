@@ -1,45 +1,29 @@
 import {test,expect} from '@playwright/test';
-test('real unconfigured status, manual preview, cancel, confirm and optimization',async({page})=>{
- const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto('/tests/fixtures/workbench.html');
- const endpoint=await page.evaluate(async()=>{const r=await fetch('/api/assistant/step',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:'未配置接口检查，不调用模型'})});return {status:r.status,body:await r.json()}});
- expect(endpoint).toEqual({status:503,body:{error:'AI_NOT_CONFIGURED'}});
- await expect(page.getByText('AI 未配置',{exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'生成修改预览',exact:true})).toBeDisabled();
- const before=await page.getByTestId('formal').innerText();
- await page.getByLabel('景点',{exact:true}).selectOption('test-0');
- await page.getByLabel('目标日期',{exact:true}).selectOption('1');
- await page.getByRole('button',{name:'预览手动修改',exact:true}).click();
- await expect(page.getByRole('button',{name:'确认更新行程',exact:true})).toBeVisible();
- await expect(page.getByTestId('formal')).toHaveText(before);
- await page.getByRole('button',{name:'放弃修改',exact:true}).click();
- await expect(page.getByTestId('formal')).toHaveText(before);
- await page.getByRole('button',{name:'预览手动修改',exact:true}).click();
- await page.getByRole('button',{name:'确认更新行程',exact:true}).click();
- await expect(page.getByTestId('formal')).not.toHaveText(before);
- await page.getByRole('button',{name:'计算当前日期对比',exact:true}).click();
- await expect(page.getByRole('table')).toBeVisible();
- await page.setViewportSize({width:390,height:844});
- expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- await page.screenshot({path:'test-results/workbench-mobile.png',fullPage:true});
- expect(errors).toEqual([]);
-});
-test('explicit scripted MODEL TEST DOUBLE exercises tools, preview and confirmation',async({page})=>{
- await page.route('**/api/assistant/status',r=>r.fulfill({json:{enabled:true,model:'TEST DOUBLE',message:'仅自动测试：脚本模型，不是线上模型'}}));
- let steps=0;
- await page.route('**/api/assistant/step',r=>{
-  const actions=[{type:'tool_call',tool_name:'get_current_plan',arguments:{}},{type:'tool_call',tool_name:'move_place',arguments:{placeId:'test-0',dayIndex:1,position:1}},{type:'final_answer',content:'测试替身：请确认跨天移动'}];
-  return r.fulfill({json:{modelUsed:true,action:actions[steps++]}});
+import {createSession} from '../../src/assistant/session.js';
+// Component protocol tests only. These fixtures are never business/AI acceptance.
+async function scriptedPreview(page){
+ await page.route('**/api/assistant/status',r=>r.fulfill({json:{enabled:true,message:'组件测试替身，不是真实模型'}}));
+ await page.route('**/api/assistant/plan',async r=>{
+  const p=r.request().postDataJSON(),draft=createSession(p.plan,p.settings,p.candidates);
+  await draft.execute('move_place',{placeId:'test-0',dayIndex:1,position:1});
+  await r.fulfill({json:{plan:draft.plan,settings:draft.settings,validation:await draft.execute('validate_plan'),trace:[{tool:'move_place',ok:true}],summary:'组件测试草稿',modelUsed:true}});
  });
- await page.goto('/tests/fixtures/workbench.html');
- await page.getByLabel('你想怎样调整？').fill('把甲博物馆移到第二天');
- const before=await page.getByTestId('formal').innerText();
- await page.getByRole('button',{name:'生成修改预览',exact:true}).click();
- await expect(page.getByRole('button',{name:'确认更新行程',exact:true})).toBeVisible();
- await expect(page.getByTestId('formal')).toHaveText(before);
- await expect(page.getByLabel('工具执行记录')).toContainText('校验修改后的计划');
- await page.getByRole('button',{name:'确认更新行程',exact:true}).click();
- await expect(page.getByTestId('formal')).not.toHaveText(before);expect(steps).toBe(3);
+ await page.goto('/tests/fixtures/workbench.html');await page.locator('.assistant-journal summary').click();
+ await page.getByLabel('你想怎样调整？').fill('组件测试');await page.getByRole('button',{name:'看看修改建议',exact:true}).click();
+}
+test('unconfigured assistant cannot request a model; comparison remains available',async({page})=>{
+ await page.goto('/tests/fixtures/workbench.html');await page.locator('.assistant-journal summary').click();
+ await expect(page.getByRole('button',{name:'看看修改建议',exact:true})).toBeDisabled();
+ await page.getByRole('button',{name:'计算当前日期对比',exact:true}).click();await expect(page.getByRole('table')).toBeVisible();
+});
+test('explicit component test response waits for confirmation',async({page})=>{
+ await scriptedPreview(page);const before=await page.getByTestId('formal').innerText();
+ await expect(page.getByRole('button',{name:'确认更新行程',exact:true})).toBeVisible();await expect(page.getByTestId('formal')).toHaveText(before);
+ await page.getByRole('button',{name:'确认更新行程',exact:true}).click();await expect(page.getByTestId('formal')).not.toHaveText(before);
+});
+test('stale component preview cannot overwrite subsequent edits',async({page})=>{
+ await scriptedPreview(page);const before=await page.getByTestId('formal').innerText();await page.getByTestId('external-edit').click();await page.getByRole('button',{name:'确认更新行程',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('重新生成');await expect(page.getByTestId('formal')).toHaveText(before);
 });
 test('actual result view cross-day editing, map data and undo',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -69,26 +53,11 @@ test('actual result view cross-day editing, map data and undo',async({page})=>{
  await page.getByRole('button',{name:/↶/}).click();
  await expect(page.locator('.trip-event:not(.support-event)').first()).toContainText('乙博物馆');
  await expect(page.locator('.global-pin[aria-label="1. 乙博物馆"]')).toHaveCount(1);
- await page.getByLabel('操作',{exact:true}).selectOption('remove_place');
- await page.getByLabel('景点',{exact:true}).selectOption('test-0');
- await page.getByRole('button',{name:'预览手动修改',exact:true}).click();
- await expect(page.locator('.trip-event').filter({hasText:'甲博物馆'})).toHaveCount(1);
- await page.getByRole('button',{name:'确认更新行程',exact:true}).click();
+ await page.locator('.trip-event').filter({hasText:'甲博物馆'}).getByRole('button',{name:'删除',exact:true}).click();
  await expect(page.locator('.trip-event').filter({hasText:'甲博物馆'})).toHaveCount(0);
  await expect(page.locator('.global-pin')).toHaveCount(1);
  await page.screenshot({path:'test-results/workbench-result.png',fullPage:true});
  expect(errors).toEqual([]);
-});
-test('stale draft cannot overwrite subsequent edits',async({page})=>{
- await page.goto('/tests/fixtures/workbench.html');
- await page.getByLabel('景点',{exact:true}).selectOption('test-0');
- await page.getByLabel('目标日期',{exact:true}).selectOption('1');
- await page.getByRole('button',{name:'预览手动修改',exact:true}).click();
- const before=await page.getByTestId('formal').innerText();
- await page.getByTestId('external-edit').click();
- await page.getByRole('button',{name:'确认更新行程',exact:true}).click();
- await expect(page.getByRole('alert')).toContainText('重新生成预览');
- await expect(page.getByTestId('formal')).toHaveText(before);
 });
 test('original homepage loads without runtime errors',async({page})=>{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));

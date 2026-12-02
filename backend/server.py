@@ -17,16 +17,20 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        if urlparse(self.path).path != '/api/assistant/step':
+        if urlparse(self.path).path not in ('/api/assistant/step','/api/assistant/plan'):
             self.send_error(404);return
         origin=self.headers.get('Origin')
         if origin and urlparse(origin).netloc != self.headers.get('Host'):
             self.send_error(403);return
         try:
             size=int(self.headers.get('Content-Length','0'))
-            if not 0<size<=200000:raise ApiError('INVALID_BODY_SIZE',413)
+            if not 0<size<=(2500000 if urlparse(self.path).path=='/api/assistant/plan' else 200000):raise ApiError('INVALID_BODY_SIZE',413)
             from assistant_agent import next_action
-            data=next_action(json.loads(self.rfile.read(size)))
+            payload=json.loads(self.rfile.read(size))
+            if urlparse(self.path).path=='/api/assistant/plan':
+                from assistant_runtime import run_plan
+                data=run_plan(payload)
+            else:data=next_action(payload)
             status=200
         except ApiError as error:status,data=error.status,{'error':str(error)}
         except (ValueError,TypeError):status,data=400,{'error':'INVALID_JSON'}

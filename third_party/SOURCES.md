@@ -38,3 +38,27 @@ Compass、OR-Tools 的源码审计及正式接入仍未完成。本轮没有把�
 - `backend/assistant_agent.py` 与 `src/assistant/session.js` 为 Pathly 自主适配：沿用 JSON action / observation 的交互协议，将真实模型请求留在后端，将确定性 Vue/JavaScript 规划工具留在前端。每次会话创建独立草稿，最多 8 轮；成功读取当前计划后才允许修改；模型结束时强制执行独立校验；最后需用户确认。失败的工具调用不伪报成功。
 - `hybrid_planner.py` 的“确定性执行优先”思想落实为人工编辑与模型共用的确定性工具，不复制第二套路线、天气、缓存和行程生成逻辑。
 - TREK / TRIP 仍仅参考交互设计，未新增其源码拷贝。`constrainedOrdering`、优化对比与独立行程校验是 Pathly 原有/自主代码，不能归因为 TripWeave 或 OR-Tools。
+
+## 方案 B 增量：完整功能模块（2026-12-02）
+
+以下覆盖上文“仅移植注册器”的历史状态，固定提交不变。
+
+### TripWeave Agent 执行子系统（MIT）
+
+直接复制 `backend/app/core/{agent,memory,prompt}.py` 至 `backend/vendor/tripweave/`，连同已复用的 llm/types/tool 构成实际执行子系统。不是重新编写相似循环：生产入口调用上游 `HandwrittenAgent.run`，保留 JSON action 解析与修复、观察压缩、步骤记录、required_tools、多轮记忆和执行预算。
+
+自主修改：agent.py 只有成功工具才计入 required_tools；prompt.py 不要求输出内部推理。memory.py 原样。适配文件 `backend/assistant_runtime.py` 提供请求隔离、调用次数/时间/输入限制与 Node 草稿工具桥；`scripts/assistant-tool-host.mjs` 调用已有 Pathly 确定性工具，前端预览确认后才应用。耗尽循环而最后一步恰好是被拒绝的 final_answer，仍视为失败。
+
+没有复制 hybrid_planner.py 的第二套服务与供应商规划器，也没有声称移植整个 TripWeave 产品。真实模型尚未获授权调用；这部分是已接线、待真实模型验收。
+
+### trip-planner 完整消费核算子系统（MIT）
+
+`src/core.js` 的整个 expenses 区段（toHome/balances/settleUp/spendByCategory）直接复制到 `src/vendor/trip-planner/expenses.js`，算法正文不改，只加来源注释及 ESM exports。保留 `third_party/trip-planner-MIT.txt`。
+
+适配层 `src/travel/ledger.js` 负责本币、逐笔冻结汇率、输入校验、本机持久化；`TravelLedger.vue` 把上游 app.js 中的记账、同行分摊、分类统计、结算流程适配至 Vue 与 Pathly 视觉，UI 为自主适配，不是原样复制上游界面。结算是贪心匹配，不能宣称数学上全局最少转账。无需支付、后端数据库或实时汇率。
+
+### 不引入的模块
+
+TREK 仍为 AGPL 设计参考，未复制其源码。TRIP 的 Angular route-manager.service.ts 以 signals/Leaflet 管理路线、标签与高亮；现有 AMap + MapLibre 联动已覆盖实际需要，未将它包装成“已移植”。trip-planner scheduleDay 营业时间检查较弱，保留 Pathly 约束排程。
+
+Photon 只是实际服务接入，不是源码移植：[官方 API 文档](https://github.com/komoot/photon/blob/master/docs/api-v1.md)。固定公共端点、限制结果与半径、核对国家及角色，保留 OSM 署名；公共实例不保证可用性。
