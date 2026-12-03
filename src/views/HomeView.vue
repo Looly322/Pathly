@@ -32,7 +32,9 @@ function valid(){return form.selectedCity.trim()&&form.date&&form.days>=1&&form.
 function submit(){error.value=!valid();if(!error.value)emit('generate',payload());}
 function openMap(){error.value=!valid();if(!error.value)emit('open-map',payload());}
 const words=computed(()=>copy[language.value]),langIndex=computed(()=>language.value==='zh'?0:1);
-const posterFailed=ref(false);
+// The private video/poster are optional runtime assets, not build imports.
+const heroPoster=ref('/videos/pathly-journey-nov17-poster.webp'),posterFailed=ref(false);
+function posterError(){if(heroPoster.value==='/images/home/dolomites.webp')posterFailed.value=true;else heroPoster.value='/images/home/dolomites.webp';}
 const hero=ref(null),paused=ref(false),reduced=ref(false),selectionNotice=ref(''),videoAvailable=ref(false);let media;
 function updateMotion(){reduced.value=media.matches;if(reduced.value)hero.value?.style.setProperty('--drift','0px');}
 onMounted(()=>{media=matchMedia('(prefers-reduced-motion: reduce)');updateMotion();media.addEventListener('change',updateMotion);});
@@ -44,7 +46,7 @@ function beginJourney(){if(!form.selectedCity.trim()){hero.value?.querySelector(
 </script>
 <template><main class="immersive-home hero-intro">
 <section ref="hero" class="travel-hero" :class="{paused:paused||reduced}" aria-labelledby="hero-title">
-<div class="hero-parallax"><div class="hero-image"><img v-if="!posterFailed" src="/videos/pathly-journey-nov17-poster.webp" :alt="words.scene" fetchpriority="high" @error="posterFailed=true"/><span v-else class="editorial-fallback">{{words.fallback}}</span></div><TravelHeroVideo :paused="paused" @availability="videoAvailable=$event"/></div><div class="hero-shade"></div>
+<div class="hero-parallax"><div class="hero-image"><img v-if="!posterFailed" :src="heroPoster" :alt="words.scene" fetchpriority="high" @error="posterError"/><span v-else class="editorial-fallback">{{words.fallback}}</span></div><TravelHeroVideo :paused="paused" @availability="videoAvailable=$event"/></div><div class="hero-shade"></div>
 <div class="hero-content"><p class="hero-eyebrow"><span></span> {{words.eyebrow}}</p><h1 id="hero-title"><span class="hero-line hero-line-first">{{words.title}}</span><br/><span class="hero-line hero-line-second">{{words.title2}}</span></h1><p class="hero-subtitle">{{words.subtitle}}</p>
 <form class="hero-search" @submit.prevent="beginJourney"><CitySearch v-model="form.selectedCity" @update:model-value="emit('update:selectedCity',$event)"/><button type="submit" :disabled="busy" class="hero-start">{{words.start}} <span>↗</span></button></form>
 </div><div class="hero-bottom"><a href="#travel-interests">↓ <span>{{words.scroll}}</span></a><div class="scene-caption"><span>PATHLY JOURNAL</span><p>{{words.scene}}</p><small>{{words.film}}</small></div><button class="motion-toggle" @click="paused=!paused" :disabled="!videoAvailable" :aria-label="paused?words.play:words.pause">{{paused||!videoAvailable?'▷':'Ⅱ'}}</button></div>
