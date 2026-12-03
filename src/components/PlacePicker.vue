@@ -1,7 +1,11 @@
 <script setup>
 import {ref,watch} from 'vue';import {language} from '../i18n';import {resolveDestinations} from '../providers/destinationResolver';import {searchNamed} from '../services/namedPlaces';import UnifiedTripMap from './UnifiedTripMap.vue';
 const props=defineProps({city:String,kind:String,resolvedDestination:Object});const emit=defineEmits(['choose']);const query=ref(''),results=ref([]),cities=ref([]),destination=ref(props.resolvedDestination||null),busy=ref(false),error=ref(''),active=ref(''),manual=ref(false),point=ref(null);let version=0;
-watch(()=>props.city,()=>{version++;destination.value=null;results.value=[];cities.value=[];point.value=null;busy.value=false;});
+watch(()=>props.city?.trim().toLocaleLowerCase(),()=>{
+ version++;
+ query.value='';destination.value=props.resolvedDestination||null;results.value=[];cities.value=[];
+ point.value=null;busy.value=false;error.value='';active.value='';manual.value=false;
+});
 async function search(city){const token=++version;busy.value=true;error.value='';results.value=[];point.value=null;try{if(city)destination.value=city;if(!destination.value){const found=await resolveDestinations(props.city);if(token!==version)return;cities.value=found;if(cities.value.length!==1)return;destination.value=cities.value[0];}cities.value=[];const data=await searchNamed(destination.value,query.value,props.kind);if(token===version){results.value=data;if(!data.length)error.value=language.value==='zh'?'未找到准确地点，请换名称或在地图选点。':'No matching place. Try another name or select on the map.';}}catch{if(token===version)error.value=language.value==='zh'?'地点服务暂不可用，请重试或在地图选点。':'Place service unavailable. Retry or choose on the map.';}finally{if(token===version)busy.value=false;}}
 function choose(p){emit('choose',{...p,destination:destination.value});results.value=[];active.value=p.id;}
 function usePoint(){choose({id:'manual-'+crypto.randomUUID(),name:(language.value==='zh'?'用户标记位置 · ':'User marked location · ')+query.value,...point.value,role:props.kind,category:props.kind==='hotel'?'HOTEL':'FOOD',source:'user-location',coordinateSystem:destination.value.countryCode==='CN'?'GCJ02':'WGS84',countryCode:destination.value.countryCode,city:destination.value.city,address:language.value==='zh'?'用户地图选点，未核实商户身份':'User map point; business identity unverified',subcategories:['FOOD'],planningEligible:true,estimatedDuration:60,minimumDuration:30});point.value=null;manual.value=false;}

@@ -40,7 +40,11 @@ function updateMotion(){reduced.value=media.matches;if(reduced.value)hero.value?
 onMounted(()=>{media=matchMedia('(prefers-reduced-motion: reduce)');updateMotion();media.addEventListener('change',updateMotion);});
 onUnmounted(()=>{media?.removeEventListener('change',updateMotion);});
 function goPlan(){document.getElementById('trip-planner')?.scrollIntoView({behavior:reduced.value?'instant':'smooth'});document.getElementById('planner-title')?.focus({preventScroll:true});}
-function chooseDestination(city){if(props.busy)return;form.selectedCity=language.value==='zh'?city.query:city.queryEn;emit('update:selectedCity',form.selectedCity);goPlan();}
+function changeCity(value){
+ if(value.trim().toLocaleLowerCase()!==form.selectedCity.trim().toLocaleLowerCase())wish.value='';
+ emit('update:selectedCity',value);
+}
+function chooseDestination(city){if(props.busy)return;changeCity(language.value==='zh'?city.query:city.queryEn);goPlan();}
 function chooseInterest(id){if(props.busy)return;if(!form.interests.includes(id))form.interests.push(id);selectionNotice.value=id;goPlan();}
 function beginJourney(){if(!form.selectedCity.trim()){hero.value?.querySelector('input')?.focus();return;}goPlan();}
 </script>
@@ -48,7 +52,7 @@ function beginJourney(){if(!form.selectedCity.trim()){hero.value?.querySelector(
 <section ref="hero" class="travel-hero" :class="{paused:paused||reduced}" aria-labelledby="hero-title">
 <div class="hero-parallax"><div class="hero-image"><img v-if="!posterFailed" :src="heroPoster" :alt="words.scene" fetchpriority="high" @error="posterError"/><span v-else class="editorial-fallback">{{words.fallback}}</span></div><TravelHeroVideo :paused="paused" @availability="videoAvailable=$event"/></div><div class="hero-shade"></div>
 <div class="hero-content"><p class="hero-eyebrow"><span></span> {{words.eyebrow}}</p><h1 id="hero-title"><span class="hero-line hero-line-first">{{words.title}}</span><br/><span class="hero-line hero-line-second">{{words.title2}}</span></h1><p class="hero-subtitle">{{words.subtitle}}</p>
-<form class="hero-search" @submit.prevent="beginJourney"><CitySearch v-model="form.selectedCity" @update:model-value="emit('update:selectedCity',$event)"/><button type="submit" :disabled="busy" class="hero-start">{{words.start}} <span>↗</span></button></form>
+<form class="hero-search" @submit.prevent="beginJourney"><CitySearch :model-value="form.selectedCity" @update:model-value="changeCity"/><button type="submit" :disabled="busy" class="hero-start">{{words.start}} <span>↗</span></button></form>
 </div><div class="hero-bottom"><a href="#travel-interests">↓ <span>{{words.scroll}}</span></a><div class="scene-caption"><span>PATHLY JOURNAL</span><p>{{words.scene}}</p><small>{{words.film}}</small></div><button class="motion-toggle" @click="paused=!paused" :disabled="!videoAvailable" :aria-label="paused?words.play:words.pause">{{paused||!videoAvailable?'▷':'Ⅱ'}}</button></div>
 </section>
 <section id="travel-interests" class="interest-section editorial-section"><div class="section-top"><div><p class="editorial-kicker">01 — {{words.interestLink}}</p><h2>{{words.interestTitle}}</h2></div><p>{{words.interestSub}}</p></div>
@@ -56,7 +60,7 @@ function beginJourney(){if(!form.selectedCity.trim()){hero.value?.querySelector(
 </section>
 <section id="travel-destinations" class="dest-section editorial-section"><div class="section-top"><div><p class="editorial-kicker">02 — {{words.destLabel}}</p><h2>{{words.destTitle}}</h2></div><p>{{words.destSub}}</p></div><DestinationGallery :destinations="destinations" :busy="busy" :choose-label="words.choose" @choose="chooseDestination"/></section>
 <section id="trip-planner" class="planning-section"><SearchCalligraphy/><aside class="planning-intro"><p class="editorial-kicker">03 — {{words.step}}</p><h2 id="planner-title" tabindex="-1"><template v-if="language==='zh'"><span>把向往，</span><span>安排成旅程。</span></template><template v-else>{{words.planTitle}}</template></h2><p>{{words.planSub}}</p><div class="planning-ink-art" aria-hidden="true"></div></aside><section class="form-panel"><form @submit.prevent="submit"><p v-if="selectionNotice" class="selection-notice" role="status">✓ {{words.applied}} · {{t('planner.interests.'+selectionNotice)}}</p>
-<CitySearch v-model="form.selectedCity" @update:model-value="emit('update:selectedCity',$event)"/>
+<CitySearch :model-value="form.selectedCity" @update:model-value="changeCity"/>
 <div class="planning-weather"><button type="button" class="text-button" :disabled="!form.selectedCity.trim()||weatherLoading" @click="queryWeather">{{weatherLoading?(language==='zh'?'正在查询天气…':'Loading weather…'):(language==='zh'?'查询目的地天气 ↗':'Destination weather ↗')}}</button><p v-if="weatherError" role="status">{{weatherError}}</p><div v-if="weatherOptions.length>1&&!weatherDestination"><button type="button" v-for="city in weatherOptions" :key="city.id" @click="weatherDestination=city">{{city.displayName}} · {{city.country}} {{city.region}}</button></div><WeatherPanel v-if="weatherDestination" :destination="weatherDestination" :dates="weatherDates"/></div>
 <div class="form-section date-grid"><label class="field">{{t('date')}}<input type="date" v-model="form.date" required/></label><label class="field">{{t('planner.days')}}<input type="number" min="1" max="14" v-model.number="form.days" required/></label><label class="field">{{t('planner.party')}}<select v-model="form.party"><option v-for="(label,id) in t('planner.parties')" :value="id" :key="id">{{label}}</option></select></label></div>
 <div class="form-section date-grid"><label class="field">{{t('start')}}<input type="time" v-model="form.start" required/></label><label class="field">{{t('end')}}<input type="time" v-model="form.end" required/></label></div>

@@ -26,7 +26,22 @@ const restored=ref(null),latestSnapshot=ref(null),resultKey=ref(0),returnPage=re
 const dataWarnings=ref([]);
 let version=0,action='generate';
 const destinationName=city=>language.value==='zh'?city.displayName:city.canonicalName;
-function changeCity(value){if(value!==selectedCity.value&&(busy.value||candidates.value.length))cancel();selectedCity.value=value;}
+function changeCity(value){
+ const normalize=city=>city.trim().toLocaleLowerCase();
+ const changed=normalize(value)!==normalize(tripDraft.selectedCity||'');
+ const next={...tripDraft,selectedCity:value};
+ if(changed){
+  cancel();
+  for(const key of ['origin','routes','weather','lockedSlots','hotelLocked','preservedDays'])next[key]=null;
+  Object.assign(next,{hotel:null,restaurants:[],wishlist:[],mustPlaces:[],mustIds:[],visitPreferences:{}});
+  destination.value=null;places.value=[];must.value=[];pending.value=[];active.value='';
+  error.value='';dataWarnings.value=[];limited.value=false;pickNotice.value=false;
+  latestSnapshot.value=null;restored.value=null;
+  settings.value=next;
+ }
+ if(value!==tripDraft.selectedCity)updateDraft(next);
+ selectedCity.value=value;
+}
 function cancel(){++version;busy.value=false;candidates.value=[];}
 async function begin(form,intent='generate'){stopShared();cloudTripId.value=null;
  if(busy.value)return;

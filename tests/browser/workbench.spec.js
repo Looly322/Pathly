@@ -85,3 +85,29 @@ test('original homepage loads without runtime errors',async({page})=>{
  await page.screenshot({path:'test-results/pathly-home.png',fullPage:true});
  expect(errors).toEqual([]);
 });
+test('switching destinations clears place selections and keeps general trip preferences',async({page})=>{
+ await page.addInitScript(()=>{
+  if(localStorage.getItem('pathly.draft.v1'))return;
+  localStorage.setItem('pathly.draft.v1',JSON.stringify({version:1,form:{
+   selectedCity:'苏州',days:5,hotel:{id:'hotel',name:'苏州测试酒店'},
+   restaurants:[{id:'meal',name:'苏州测试餐厅'}],
+   mustPlaces:[{id:'stop',name:'苏州测试景点'}],wishlist:['拙政园'],
+   visitPreferences:{stop:{minutes:90}},
+  }}));
+ });
+ await page.goto('/#trip-planner');
+ const city=page.getByPlaceholder(/搜索城市/).last();
+ await expect(page.locator('.wish-tags')).toContainText('苏州测试景点');
+ await city.fill(' 苏州 ');
+ await expect(page.locator('.wish-tags')).toContainText('苏州测试景点');
+ await page.getByLabel('搜索酒店',{exact:true}).fill('旧酒店搜索');
+ await page.getByPlaceholder('输入想去的地点名称').fill('旧目的地输入');
+ await city.fill('上海');
+ await expect(page.getByText(/苏州测试|拙政园/)).toHaveCount(0);
+ await expect(page.getByLabel('搜索酒店',{exact:true})).toHaveValue('');
+ await expect(page.getByPlaceholder('输入想去的地点名称')).toHaveValue('');
+ await page.reload();
+ await expect(city).toHaveValue('上海');
+ const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('pathly.draft.v1')).form);
+ expect(saved).toMatchObject({days:5,hotel:null,restaurants:[],mustPlaces:[],wishlist:[],visitPreferences:{}});
+});
