@@ -1,5 +1,5 @@
-import { searchPlaces as searchAmapPlaces } from './placeService.js';
-import { resolveMapCity } from './cityService.js';
+import {searchPlaces as searchAmapPlaces} from './placeService.js';
+import {resolveMapCity} from './cityService.js';
 
 async function api(path, params, signal) {
   const response = await fetch(`/api/${path}?${new URLSearchParams(params)}`, { signal: signal || AbortSignal.timeout(45000) });

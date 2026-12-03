@@ -33,12 +33,24 @@ class GlobalTests(unittest.TestCase):
         with patch.object(api,'get_json',side_effect=[{'search':[{'id':'Q1','label':'Memorial and Museum'}]},entity]):
             self.assertEqual(api.localized_place({'name':'Memorial','latitude':40.71,'longitude':-74.01})['nameZh'],'纪念馆')
 
+    def test_exact_alias_is_accepted_only_with_matching_coordinates(self):
+        entity={'entities':{'Q1':{'labels':{'zh':{'value':'纪念馆'}},'aliases':{'en':[{'value':'Memorial'}]},'claims':{'P625':[{'mainsnak':{'datavalue':{'value':{'latitude':40.71,'longitude':-74.01}}}}]}}}}
+        with patch.object(api,'get_json',side_effect=[{'search':[{'id':'Q1','label':'Memorial and Museum'}]},entity]):
+            self.assertEqual(api.localized_place({'name':'Memorial','latitude':40.71,'longitude':-74.01})['nameZh'],'纪念馆')
+
     def test_photo_requires_credit_and_uses_commons_thumbnail(self):
         info={'thumburl':'https://thumb.wikimedia.org/example.jpg','descriptionurl':'https://commons.wikimedia.org/wiki/File:example.jpg','extmetadata':{'Artist':{'value':'<b>Author</b>'},'LicenseShortName':{'value':'CC BY 4.0'}}}
         with patch.object(api,'get_json',return_value={'query':{'pages':{'1':{'imageinfo':[info]}}}}):
             self.assertEqual(api.commons_photo('example.jpg')['author'],'Author')
             info['extmetadata']={}
             self.assertIsNone(api.commons_photo('example.jpg'))
+
+    def test_same_name_neighbourhood_is_not_a_park_photo(self):
+        entity={'entities':{'Q1':{'descriptions':{'en':{'value':'neighborhood in Atlanta'}},'claims':{'P625':[{'mainsnak':{'datavalue':{'value':{'latitude':33.74,'longitude':-84.37}}}}]}}}}
+        with patch.object(api,'get_json',side_effect=[{'search':[{'id':'Q1','label':'Grant Park'}]},entity,{'query':{'pages':{}}}]):
+            result=api.localized_place({'name':'Grant Park','category':'Park','latitude':33.74,'longitude':-84.37,'image':'1'})
+        self.assertNotIn('photo',result)
+        self.assertEqual(result['photoStatus'],'missing')
 
     def test_same_name_neighbourhood_is_not_a_park_photo(self):
         entity={'entities':{'Q1':{'descriptions':{'en':{'value':'neighborhood in Atlanta'}},'claims':{'P625':[{'mainsnak':{'datavalue':{'value':{'latitude':33.74,'longitude':-84.37}}}}]}}}}

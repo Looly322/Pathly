@@ -1,0 +1,2 @@
+import {defineConfig} from '@playwright/test';
+export default defineConfig({testDir:'./tests/browser',testMatch:'workbench.spec.js',timeout:30000,workers:1,webServer:[{command:'python3 backend/server.py',url:'http://127.0.0.1:8787/api/health',reuseExistingServer:true},{command:'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5188 --strictPort',url:'http://127.0.0.1:5188',reuseExistingServer:true}],use:{baseURL:'http://127.0.0.1:5188',headless:true,launchOptions:{channel:'chrome'}},reporter:'list'});

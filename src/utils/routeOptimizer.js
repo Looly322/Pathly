@@ -1,4 +1,4 @@
-import { hasValidCoordinates, haversineDistance } from "./geo.js";
+import {hasValidCoordinates,haversineDistance} from "./geo.js";
 export function optimizePlaceOrder(places) {
   // 固定第一个地点作为起点；锁定仅表示必须保留，不固定它的访问顺序。
   if (places.some((place) => !hasValidCoordinates(place)))

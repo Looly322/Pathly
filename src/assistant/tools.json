@@ -1,0 +1,12 @@
+[
+ {"name":"get_current_plan","description":"获取当前草稿的日期、地点、时间和锁定信息。","parameters":{}},
+ {"name":"get_weather","description":"查询当前目的地真实天气。超出预报范围不能推测。","parameters":{}},
+ {"name":"search_alternatives","description":"在当前城市已获取的真实候选景点中搜索替代项；不创造地点。","parameters":{"query":"string"}},
+ {"name":"remove_place","description":"从草稿删除一个非锁定、非必去景点。","parameters":{"placeId":"string"}},
+ {"name":"replace_place","description":"以候选中的地点替换非锁定、非必去景点。","parameters":{"placeId":"string","replacementId":"string"}},
+ {"name":"add_place","description":"将候选地点加入指定日期，dayIndex 和 position 从 0 开始。","parameters":{"placeId":"string","dayIndex":"integer","position":"integer"}},
+ {"name":"move_place","description":"调整顺序或跨天移动；目标 dayIndex、position 从 0 开始。","parameters":{"placeId":"string","dayIndex":"integer","position":"integer"}},
+ {"name":"lock_place","description":"锁定已安排景点的日期和时段，同时标记必去。","parameters":{"placeId":"string"}},
+ {"name":"optimize_day","description":"调用现有约束规划器优化指定日期，不删除或添加景点。","parameters":{"dayIndex":"integer"}},
+ {"name":"validate_plan","description":"确定性校验全部日期的时间窗、预算、交通、重复地点和锁定节点。","parameters":{}}
+]

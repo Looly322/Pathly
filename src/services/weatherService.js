@@ -44,3 +44,13 @@ export function weatherKind(code){
  if([71,73,75,77,85,86].includes(code))return 'snow';if([95,96,99].includes(code))return 'storm';return 'unknown';
 }
 export function weatherWarnings(day){return [...(day&&(day.rain>=60||['rain','storm','drizzle'].includes(weatherKind(day.code)))?['rainWarning']:[]),...(day?.high>=35?['heatWarning']:[])];}
+
+const climatePending=new Map();
+export async function getClimate(destination,dates){
+ const q=new URLSearchParams({...weatherCoordinates(destination),dates:dates.join(',')}).toString();
+ if(!climatePending.has(q)){
+  const work=fetch('/api/climate?'+q,{signal:AbortSignal.timeout(15000)}).then(async r=>{if(!r.ok)throw Error('CLIMATE_UNAVAILABLE');return r.json();});
+  climatePending.set(q,work);work.finally(()=>climatePending.delete(q)).catch(()=>{});
+ }
+ return climatePending.get(q);
+}

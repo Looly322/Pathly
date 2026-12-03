@@ -21,17 +21,18 @@ function fit(){
 }
 function draw(){
  if(!map)return;
- markers.forEach(m=>m.remove());markers.clear();
+ const ids=new Set(props.places.filter(valid).map(p=>p.id));
+ for(const [id,marker] of markers)if(!ids.has(id)){marker.remove();markers.delete(id);}
  props.places.forEach((p,i)=>{
   if(!valid(p))return;
-  const button=document.createElement('button');button.type='button';button.className='global-pin'+(props.selectedId===p.id?' active':'');button.textContent=i+1;
+  const existing=markers.get(p.id);
+  const button=existing?.getElement()||document.createElement('button');button.type='button';button.className='global-pin'+(props.selectedId===p.id?' active':'');button.textContent=i+1;
   const name=mapPlaceName(p,mapLanguage.value);button.setAttribute('aria-label',`${i+1}. ${name}`);
   const content=document.createElement('div'),title=document.createElement('strong');title.textContent=`${i+1}. ${name}`;content.append(title);
   if(p.address){const address=document.createElement('p');address.textContent=p.address;content.append(address);}
-  const popup=new Popup({offset:18,closeButton:true,maxWidth:'260px',focusAfterOpen:false}).setDOMContent(content);
-  const marker=new Marker({element:button}).setLngLat(coords(p)).setPopup(popup).addTo(map);
-  button.addEventListener('click',e=>{e.stopPropagation();emit('select',p.id);});
-  if(props.selectedId===p.id)popup.setLngLat(coords(p)).addTo(map);
+  const popup=existing?.getPopup()||new Popup({offset:18,closeButton:true,maxWidth:'260px',focusAfterOpen:false});popup.setDOMContent(content);
+  const marker=existing||new Marker({element:button}).setLngLat(coords(p)).setPopup(popup).addTo(map);marker.setLngLat(coords(p));
+  if(!existing)button.addEventListener('click',e=>{e.stopPropagation();emit('select',p.id);});
   markers.set(p.id,marker);
  });
  drawRoute();
@@ -48,7 +49,7 @@ function armTimeout(){clearTimeout(loadTimer);loadTimer=setTimeout(()=>{if(map&&
 function streetView(){map?.setZoom(17);}
 watch(language,value=>mapLanguage.value=value);
 watch(mapLanguage,()=>{translateMap();draw();});
-watch(()=>props.places,draw,{deep:true});
+watch(()=>props.places.map(p=>[p.id,p.latitude,p.longitude,mapPlaceName(p,mapLanguage.value),p.address].join('|')).join(';'),draw);
 watch(()=>props.places.map(p=>p.id).join('|'),fit);
 watch(()=>props.route,drawRoute,{deep:true});
 watch(()=>props.destination.id,()=>{if(map&&valid(props.destination))map.jumpTo({center:coords(props.destination),zoom:12});draw();fit();});

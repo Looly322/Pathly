@@ -1,5 +1,5 @@
 <script setup>
-import { t } from "../i18n";
+import {t} from "../i18n";
 defineProps({ places: Array, active: String });
 defineEmits(["select", "remove", "lock", "move", "plan"]);
 </script>

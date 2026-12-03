@@ -1,15 +1,11 @@
 <script setup>
-import { ref, watch, onMounted, onBeforeUnmount, nextTick } from "vue";
-import { t, language } from "../i18n";
-import { theme, customColor } from "../utils/theme.js";
-import {
-  isAmapConfigured,
-  loadAmap,
-  withTimeout,
-} from "../services/amapService.js";
-import { identifyMapPoint } from "../services/placeService.js";
-import { resolveMapCity } from "../services/cityService.js";
-import { hasValidCoordinates } from "../utils/geo.js";
+import {ref,watch,onMounted,onBeforeUnmount,nextTick} from "vue";
+import {t,language} from "../i18n";
+import {theme,customColor} from "../utils/theme.js";
+import {isAmapConfigured,loadAmap,withTimeout,} from "../services/amapService.js";
+import {identifyMapPoint} from "../services/placeService.js";
+import {resolveMapCity} from "../services/cityService.js";
+import {hasValidCoordinates} from "../utils/geo.js";
 const props = defineProps({
   selectedCity: String,
   places: Array,
@@ -21,6 +17,7 @@ const props = defineProps({
   draftPoint: Object,
   showRoute: Boolean,
   readOnly: Boolean,
+  allowCustom: {type:Boolean,default:true},
   allowCustom: {type:Boolean,default:true},
   routePaths: { type: Array, default: () => [] },
 });
@@ -64,26 +61,26 @@ function createContent(place, number) {
   const el = document.createElement("button");
   el.type = "button";
   el.className = `pathly-map-marker${place.source === "custom" ? " custom-marker" : ""}${props.active === place.id ? " is-active" : ""}`;
-  el.textContent = String(number);
+  el.textContent = place.role==='hotel'?'H':String(number);if(place.role==='hotel')el.style.borderRadius='5px';
   const label = document.createElement("span");
   label.className = "marker-place-name";
   label.textContent = place.name;
   el.append(label);
-  el.title = place.name;
+  el.title = [place.name,place.address,place.latitude+", "+place.longitude].filter(Boolean).join(" · ");
   el.setAttribute("aria-label", `${number}. ${place.name}`);
   // DOM 按钮直接处理点击，避免 SDK 覆盖物在路线更新时吞掉点击事件。
   el.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
     focusPlace(place);
-    emit("select", place.id);
+    interacted++;emit("select", place.id);
   });
   el.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       e.stopPropagation();
       focusPlace(place);
-      emit("select", place.id);
+      interacted++;emit("select", place.id);
     }
   });
   return el;
@@ -98,7 +95,7 @@ function createMarker(place, number) {
   });
   marker.on("click", () => {
     focusPlace(place);
-    emit("select", place.id);
+    interacted++;emit("select", place.id);
   });
   marker.setMap(map);
   return marker;
@@ -185,7 +182,9 @@ function fitView() {
   const overlays = [...markers.values(), ...routeLines];
   if (overlays.length) map.setFitView(overlays, true, [70, 55, 70, 55], 16);
 }
+let interacted=0;
 async function locateCity() {
+  const interaction=interacted;
   const request = ++cityRequest;
   cancelLookup();
   resolvedName.value = "";
@@ -203,7 +202,9 @@ async function locateCity() {
     if (disposed || request !== cityRequest) return;
     cityState.value = "ready";
     resolvedName.value = result.name;
-    map.setZoomAndCenter(12, [result.longitude, result.latitude], true);
+    if(interaction!==interacted)return;
+    if(props.readOnly&&props.places.length)fitView();
+    else map.setZoomAndCenter(12, [result.longitude, result.latitude], true);
     emit("city-resolved", result);
   } catch {
     if (!disposed && request === cityRequest) cityState.value = "error";
@@ -318,7 +319,9 @@ async function initialize() {
     map.addControl(new AMap.ToolBar({ position: "RB" }));
     map.on("click", mapClick);
     map.on("hotspotclick", hotspotClick);
-    map.on("dragstart", () => (suppressClickUntil = Infinity));
+    map.on("dragstart", () => {interacted++;suppressClickUntil = Infinity;});
+    map.on("touchstart",()=>interacted++);
+    container.value.addEventListener("wheel",()=>interacted++,{passive:true,once:true});
     map.on("dragend", () => (suppressClickUntil = Date.now() + 200));
     await withTimeout(
       new Promise((resolve) => map.on("complete", resolve)),

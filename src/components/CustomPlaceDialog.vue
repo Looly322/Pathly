@@ -1,7 +1,7 @@
 <script setup>
-import { ref } from "vue";
-import { t } from "../i18n";
-import { hasValidCoordinates } from "../utils/geo.js";
+import {ref} from "vue";
+import {t} from "../i18n";
+import {hasValidCoordinates} from "../utils/geo.js";
 import ModalShell from "./ModalShell.vue";
 const props = defineProps({ point: Object, city: String });
 const emit = defineEmits(["close", "save"]);

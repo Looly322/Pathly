@@ -1,5 +1,5 @@
 import {mapPlaceName} from './mapStyle';
-import { language, t } from '../i18n';
+import {language,t} from '../i18n';
 export function countryName(city) {
   try { return new Intl.DisplayNames([language.value === 'zh' ? 'zh-Hans' : 'en'], {type:'region'}).of(city.countryCode); }
   catch { return city.country || city.countryCode; }

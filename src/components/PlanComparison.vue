@@ -1,5 +1,5 @@
 <script setup>
-import { t } from "../i18n";
+import {t} from "../i18n";
 import ModalShell from "./ModalShell.vue";
 defineProps({ plans: Array });
 defineEmits(["close"]);

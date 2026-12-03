@@ -1,6 +1,6 @@
 <script setup>
-import { ref, watch } from "vue";
-import { t, placeName } from "../i18n";
+import {ref,watch} from "vue";
+import {t,placeName} from "../i18n";
 const props = defineProps({ place: Object });
 const failed = ref(false);
 watch(

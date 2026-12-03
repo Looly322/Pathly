@@ -1,6 +1,6 @@
 <script setup>
-import { computed } from "vue";
-import { t } from "../i18n";
+import {computed} from "vue";
+import {t} from "../i18n";
 const props = defineProps({
   legs: Array,
   loading: Boolean,

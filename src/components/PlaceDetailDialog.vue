@@ -1,6 +1,6 @@
 <script setup>
-import { t, placeName } from "../i18n";
-import { recommendationReasons } from "../utils/recommendation";
+import {t,placeName} from "../i18n";
+import {recommendationReasons} from "../utils/recommendation";
 import ModalShell from "./ModalShell.vue";
 import PlaceImage from "./PlaceImage.vue";
 import TouristReviews from "./TouristReviews.vue";

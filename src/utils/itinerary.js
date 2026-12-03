@@ -1,4 +1,4 @@
-import { getRoute } from "../services/routeService.js";
+import {getRoute} from "../services/routeService.js";
 export const toMinutes = (time) => {
   const [h, m] = time.split(":").map(Number);
   return h * 60 + m;

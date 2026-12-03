@@ -6,8 +6,8 @@ import {getTransportOptions} from '../services/transportService';
 import {transitUrl} from '../utils/transit';
 import TransportRoutes from './TransportRoutes.vue';
 const emit=defineEmits(['paths']);
-const props=defineProps({places:Array,destination:Object});
-const legs=ref([]),loading=ref(false),planned=ref(false),mode=ref('transit');
+const props=defineProps({places:Array,destination:Object,initialMode:String});
+const legs=ref([]),loading=ref(false),planned=ref(false),mode=ref(props.initialMode==='walking'?'walking':'transit');
 let version=0;
 watch(legs,()=>emit('paths',legs.value.flatMap(l=>l.options?.[l.chosen||0]?.segments||[]).filter(s=>s.path?.length>=2)),{deep:true});
 onBeforeUnmount(()=>{++version;});
@@ -15,7 +15,7 @@ async function query(){
  const token=++version;loading.value=true;planned.value=true;legs.value=[];
  for(let i=1;i<props.places.length;i++){
   const from=props.places[i-1],to=props.places[i];
-  try{const data=await getTransportOptions(from,to,props.destination.displayName,mode.value);if(token!==version)return;legs.value.push({...data,from,to,chosen:0});}
+  try{const data=await getTransportOptions(from,to,props.destination.displayName,mode.value);if(token!==version)return;legs.value.push({...data,from,to,requestedMode:mode.value,chosen:0});}
   catch{if(token===version)legs.value.push({from,to,options:[],transitStatus:'error',chosen:0});}
  }
  if(token===version)loading.value=false;

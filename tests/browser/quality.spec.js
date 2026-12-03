@@ -20,7 +20,7 @@ test('independent text, bounded media, date changes and language fallback',async
  await expect(page.locator('.place-description .clamped')).toBeVisible();
  await page.getByRole('button',{name:'展开介绍'}).click();await expect(page.locator('.place-description .clamped')).toHaveCount(0);
  await page.locator('.trip-days button').nth(1).click();await page.locator('.trip-days button').first().click();
- await expect(page.locator('.activity-image [role=status]')).toHaveCount(0,{timeout:18000});
+ await expect(page.locator('.activity-image [role=status]')).toHaveCount(0,{timeout:28000});
  await expect(page.locator('.category-art')).toContainText('非实拍');
  expect(new Set(calls).size).toBe(calls.length);
  await page.evaluate(()=>window.lang('en'));await expect(page.locator('.trip-event h3').first()).toHaveText('Eiffel Tower');

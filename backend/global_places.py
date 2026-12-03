@@ -8,9 +8,10 @@ import unicodedata
 import os
 from pathlib import Path
 import ssl
+import tempfile
 import threading
 import time
-from urllib.parse import urlencode, urlparse, parse_qs
+from urllib.parse import urlencode, urlparse, parse_qs, urlparse, parse_qs
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -23,6 +24,7 @@ REQUEST_DEADLINE = threading.local()
 LOCKS = {}
 LOCK_GUARD = threading.Lock()
 LAST_REQUESTS = {}
+COOLDOWNS = {}
 COOLDOWNS = {}
 PRO_FIELDS = 'fsq_place_id,name,latitude,longitude,location,categories,website,distance'
 # Foursquare 的分类 ID；分类范围与实际返回 categories 一起展示。
@@ -43,35 +45,51 @@ class ApiError(Exception):
         self.status = status
 
 
-def get_json(url, headers=None, timeout=6):
+def read_cached_json(cache, max_age):
+    try:
+        if time.time() - cache.stat().st_mtime < max_age:
+            return json.loads(cache.read_text(encoding='utf-8'))
+    except (OSError, UnicodeError, ValueError):
+        pass
+    return None
+
+
+def get_json(url, headers=None, timeout=6, refresh=False):
     """缓存真实响应并串行限速；不缓存失败，不记录凭据，不自动重试扣额度请求。"""
     remaining=getattr(REQUEST_DEADLINE,'at',float('inf'))-time.monotonic()
     if remaining<=0:raise ApiError('UPSTREAM_TIMEOUT',504)
     timeout=min(timeout,remaining)
     cache = CACHE / (hashlib.sha256(url.encode()).hexdigest() + '.json')
     host = urlparse(url).hostname
+    max_age = 2592000 if host == 'geocoding-api.open-meteo.com' else 604800
     if host and ('foursquare.com' in host):
         raise ApiError('PROVIDER_DISABLED',410)
     with LOCK_GUARD:
         lock = LOCKS.setdefault(host, threading.Lock())
     # 缓存命中不排队；各数据源独立限速，图片服务不阻塞地点搜索。
-    if cache.exists() and time.time() - cache.stat().st_mtime < (2592000 if host=='geocoding-api.open-meteo.com' else 604800):
-        return json.loads(cache.read_text())
+    cached = None if refresh else read_cached_json(cache, max_age)
+    if cached is not None:
+        return cached
     if not lock.acquire(timeout=timeout): raise ApiError('UPSTREAM_BUSY',503)
     try:
         if time.monotonic()<COOLDOWNS.get(host,0): raise ApiError('UPSTREAM_429',429)
-        if cache.exists() and time.time() - cache.stat().st_mtime < (2592000 if host=='geocoding-api.open-meteo.com' else 604800):
-            return json.loads(cache.read_text())
+        cached = None if refresh else read_cached_json(cache, max_age)
+        if cached is not None:
+            return cached
         remaining=getattr(REQUEST_DEADLINE,'at',float('inf'))-time.monotonic()
         if remaining<=0:raise ApiError('UPSTREAM_TIMEOUT',504)
         timeout=min(timeout,remaining)
         time.sleep(max(0, 1.05 - (time.monotonic() - LAST_REQUESTS.get(host,0))))
         LAST_REQUESTS[host] = time.monotonic()
         try:
-            req = Request(url, headers={'User-Agent': 'Pathly-MVP/1.0 (local travel planning)', 'Accept': 'application/json', **(headers or {})})
+            req = Request(url, headers={'User-Agent': os.environ.get('WIKIMEDIA_USER_AGENT','Pathly/1.0 (https://github.com/Looly322/Pathly/issues)'), 'Accept': 'application/json', **(headers or {})})
             with urlopen(req, timeout=timeout, context=CONTEXT) as response:
                 data = json.load(response)
         except HTTPError as error:
+            if error.code==429:
+                try: delay=max(60,min(3600,int(error.headers.get('Retry-After','60'))))
+                except (ValueError,TypeError): delay=60
+                COOLDOWNS[host]=time.monotonic()+delay
             if error.code==429:
                 try: delay=max(60,min(3600,int(error.headers.get('Retry-After','60'))))
                 except (ValueError,TypeError): delay=60
@@ -80,9 +98,22 @@ def get_json(url, headers=None, timeout=6):
             raise ApiError('UPSTREAM_' + str(error.code), error.code) from None
         except ApiError:
             raise
+        except ApiError:
+            raise
         except Exception:
             raise ApiError('UPSTREAM_UNAVAILABLE') from None
-        cache.write_text(json.dumps(data, ensure_ascii=False))
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=CACHE, delete=False) as output:
+                temporary = Path(output.name)
+                json.dump(data, output, ensure_ascii=False)
+            temporary.replace(cache)
+        except OSError:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
         return data
     finally:
         lock.release()
@@ -160,10 +191,12 @@ def current_places(params):
         radius=float(params.get('radius',40000))
         if not (-90<=lat<=90 and -180<=lng<=180 and 0<radius<=100000): raise ValueError()
     except (KeyError,ValueError): raise ApiError('INVALID_COORDINATES',400)
-    records=json.loads((ROOT/'data/current_places.json').read_text())
+    records=json.loads((ROOT/'data/current_places.json').read_text(encoding='utf-8'))
     query=params.get('query','').casefold().strip()
     result=[p for p in records if p.get('countryCode')==params.get('countryCode') and distance_m((lat,lng),(p['latitude'],p['longitude']))<=radius]
     if query: result=[p for p in result if query in p['name'].casefold()]
+    from place_media import cached_media
+    result=[{**p,**(cached_media(p) or {})} for p in result]
     from place_media import cached_media
     result=[{**p,**(cached_media(p) or {})} for p in result]
     return {'places':result,'source':'existing-snapshot','limited':True}
@@ -181,10 +214,12 @@ def localized_place(params, _entity_id=None, _wiki_checked=False):
             raise ValueError()
     except (ValueError, KeyError):
         raise ApiError('INVALID_COORDINATES', 400)
-    hits = get_json('https://www.wikidata.org/w/api.php?' + urlencode({
-        'action':'wbsearchentities','search':params.get('_search_query',name),'language':'en','uselang':'en','format':'json','limit':6})).get('search', [])
-    if _entity_id:
-        hits=[{'id':_entity_id,'label':name}]
+    qid = _entity_id or params.get('wikidata','')
+    if re.fullmatch(r'Q[0-9]+',qid):
+        hits=[{'id':qid,'label':name}]
+    else:
+        hits = get_json('https://www.wikidata.org/w/api.php?' + urlencode({
+            'action':'wbsearchentities','search':params.get('_search_query',name),'language':'en','uselang':'en','format':'json','limit':6})).get('search', [])
     ids = [h['id'] for h in hits if h.get('id')]
     if not ids:
         return alternate_name_media(params) if not _wiki_checked else {'nameZh':None,'photoStatus':'missing'}
@@ -199,8 +234,11 @@ def localized_place(params, _entity_id=None, _wiki_checked=False):
         names=[hit.get('label',''),hit.get('match',{}).get('text','')]
         names += [v.get('value','') for v in entity.get('labels',{}).values()]
         names += [v.get('value','') for values in entity.get('aliases',{}).values() for v in values]
-        if normalized(name) not in {normalized(value) for value in names}:
+        if not re.fullmatch(r'Q[0-9]+', params.get('wikidata','')) and normalized(name) not in {normalized(value) for value in names}:
             continue
+        description=entity.get('descriptions',{}).get('en',{}).get('value','').lower()
+        # 同名街区不是公园照片；仅名字和近距离还不足以判定同一实体。
+        if params.get('category','').lower() in ('park','parks') and any(x in description for x in ['neighborhood','neighbourhood','district','suburb']): continue
         description=entity.get('descriptions',{}).get('en',{}).get('value','').lower()
         # 同名街区不是公园照片；仅名字和近距离还不足以判定同一实体。
         if params.get('category','').lower() in ('park','parks') and any(x in description for x in ['neighborhood','neighbourhood','district','suburb']): continue
@@ -210,7 +248,7 @@ def localized_place(params, _entity_id=None, _wiki_checked=False):
             if distance_m((lat,lng),(point['latitude'],point['longitude'])) > 350: continue
             labels=entity.get('labels',{})
             label=next((labels[k]['value'] for k in ['zh-hans','zh','zh-hant'] if k in labels),None)
-            result = {'nameZh':label,'nameZhSource':'wikidata','nameZhSourceId':hit['id'], 'photoStatus':'missing'}
+            result = {'nameEnglish':labels.get('en',{}).get('value'),'nameZh':label,'nameZhSource':'wikidata','nameZhSourceId':hit['id'], 'photoStatus':'missing'}
             # 图片与中文标签独立；同一实体没有中文名也可提供其真实照片。
             if params.get('image') == '1':
                 images = entity.get('claims',{}).get('P18',[])
@@ -223,8 +261,13 @@ def localized_place(params, _entity_id=None, _wiki_checked=False):
                             if result['photo']:
                                 result['photoStatus']='ready'
                                 break
-                        except ApiError: result['photoStatus']='error'
+                        except ApiError as error:
+                            result['photoStatus']='error'
+                            result['photoError']=str(error)
             return result
+    if not _wiki_checked and params.get('city'):
+        result=localized_place({**params,'_search_query':name+' '+params['city']}, _wiki_checked=True)
+        if result.get('nameZhSourceId'): return result
     if not _wiki_checked and params.get('city'):
         result=localized_place({**params,'_search_query':name+' '+params['city']}, _wiki_checked=True)
         if result.get('nameZhSourceId'): return result
@@ -247,10 +290,10 @@ def alternate_name_media(params):
         if result.get('photo') or result.get('nameZhSourceId'): return result
     return {'nameZh':None,'photoStatus':'missing'}
 
-def commons_photo(filename):
+def commons_photo(filename, width=640):
     data = get_json('https://commons.wikimedia.org/w/api.php?' + urlencode({
         'action':'query','format':'json','titles':'File:'+filename,'redirects':1,'prop':'imageinfo',
-        'iiprop':'url|size|extmetadata','iiurlwidth':400,'iiextmetadatafilter':'Artist|Attribution|LicenseShortName|LicenseUrl'}))
+        'iiprop':'url|size|extmetadata','iiurlwidth':width,'iiextmetadatafilter':'Artist|Attribution|LicenseShortName|LicenseUrl'}), refresh=getattr(REQUEST_DEADLINE,'refresh_media',False))
     for page in data.get('query',{}).get('pages',{}).values():
         for info in page.get('imageinfo',[]):
             meta = info.get('extmetadata',{})
@@ -262,5 +305,5 @@ def commons_photo(filename):
             if url.startswith(('https://upload.wikimedia.org/', 'https://thumb.wikimedia.org/')) and author and license_name:
                 original=info.get('url','')
                 fallback=original if original.startswith('https://upload.wikimedia.org/') and 0 < info.get('size',0) <= 5_000_000 else None
-                return {'url':url,'fallbackUrl':fallback,'page':info.get('descriptionurl'),'author':author,'license':license_name,'source':'wikimedia-commons'}
+                return {'url':url,'fallbackUrl':fallback,'page':info.get('descriptionurl'),'author':author,'license':license_name,'source':'wikimedia-commons','licenseUrl':clean('LicenseUrl'),'width':info.get('width'),'height':info.get('height')}
     return None

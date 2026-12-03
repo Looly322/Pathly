@@ -10,6 +10,8 @@ export function mapPlaceName(place,language) {
 }
 export function applyWorldMapStyle(gl,language) {
   for(const item of gl.getStyle()?.layers||[]) {
+    const fills={water:'#d6e8ed',park:'#e3ecdf',landcover_wood:'#dde8d8',building:'#e9e7e2'};
+    if(item.type==='fill'&&fills[item.id])gl.setPaintProperty(item.id,'fill-color',fills[item.id]);
     const field=item.layout?.['text-field'];
     if(item.type!=='symbol'||!field||!/name/.test(JSON.stringify(field)))continue;
     gl.setLayoutProperty(item.id,'text-field',mapNameExpression(language));

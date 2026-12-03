@@ -1,7 +1,7 @@
 <script setup>
-import { t, placeName } from "../i18n";
-import { formatTime } from "../utils/itinerary";
-import { recommendationReasons } from "../utils/recommendation";
+import {t,placeName} from "../i18n";
+import {formatTime} from "../utils/itinerary";
+import {recommendationReasons} from "../utils/recommendation";
 import PlaceImage from "./PlaceImage.vue";
 import CrowdBadge from "./CrowdBadge.vue";
 defineProps({ stops: Array, active: String, settings: Object, buffer: Number });

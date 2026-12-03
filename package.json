@@ -12,11 +12,13 @@
     "test:amap-live": "node tests/live/amap-smoke.mjs",
     "dev:api": "python3 backend/server.py",
     "dev:web": "vite --host 0.0.0.0",
-    "test:global": "python3 -m unittest discover -s backend -p \"test_*.py\""
+    "test:global": "python3 -m unittest discover -s backend -p \"test_*.py\"",
+    "test:workbench": "playwright test --config=playwright.workbench.config.js"
   },
   "dependencies": {
     "@amap/amap-jsapi-loader": "^1.0.1",
     "@maplibre/maplibre-gl-leaflet": "^0.1.4",
+    "@supabase/supabase-js": "2.108.2",
     "leaflet": "^1.9.4",
     "maplibre-gl": "^6.11.2",
     "vue": "^3.5.22"

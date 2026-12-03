@@ -50,6 +50,6 @@ def forecast(params):
             raise ApiError('WEATHER_UPSTREAM_'+str(error.code),502) from None
         except Exception:raise ApiError('WEATHER_UNAVAILABLE',502) from None
         if data.get('error') or not data.get('timezone') or not isinstance(data.get('daily',{}).get('time'),list):raise ApiError('WEATHER_INVALID_RESPONSE',502)
-        data.update(fetchedAt=time.time(),requestedCoordinates={'latitude':lat,'longitude':lon},source='Open-Meteo')
+        data.update(type='forecast',currentType='current',fetchedAt=time.time(),requestedCoordinates={'latitude':lat,'longitude':lon},source='Open-Meteo')
         path.write_text(json.dumps(data));return data
     finally:LOCK.release()

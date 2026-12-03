@@ -26,6 +26,7 @@ for(const city of (process.argv.slice(2).length?process.argv.slice(2):['北京',
   }
   expect(new Set(ids).size).toBe(ids.length);expect(errors).toEqual([]);expect(leaks).toBe(0);
   await expect(page.locator('.leaflet-container,.amap-container')).toBeVisible({timeout:30000});
+  await expect(page.locator('.leaflet-container,.amap-container')).toBeVisible({timeout:30000});
   row.status='passed';row.map=await page.locator('.leaflet-container,.amap-container').count();
   await page.locator('.trip-days button').first().click();
   await page.screenshot({path:'test-results/otm-'+city+'.png',fullPage:true});

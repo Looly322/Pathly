@@ -1,6 +1,6 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from "vue";
-import { t } from "../i18n";
+import {ref,onMounted,onUnmounted} from "vue";
+import {t} from "../i18n";
 defineProps({ title: String });
 const emit = defineEmits(["close"]);
 const dialog = ref(null);

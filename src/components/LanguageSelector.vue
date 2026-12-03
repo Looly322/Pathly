@@ -1,5 +1,5 @@
 <script setup>
-import { language, setLanguage } from "../i18n";
+import {language,setLanguage} from "../i18n";
 </script>
 <template>
   <div class="language" aria-label="Language">

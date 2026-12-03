@@ -14,3 +14,7 @@ test('API preserves JSON, missing-key error, and aggregate resolver failures',as
   assert.equal(searchErrorKey(new AggregateError([Error('AMAP_FAILED'),Error('API_NOT_DEPLOYED')])),'planner.apiNotDeployed');
  }finally{global.fetch=previous;}
 });
+
+test("missing AMap configuration is not reported as a transient place error",()=>{
+ assert.equal(searchErrorKey(Error("AMAP_NOT_CONFIGURED")),"planner.amapNotConfigured");
+});

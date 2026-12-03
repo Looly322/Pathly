@@ -5,5 +5,5 @@ export function transitUrl(origin, destination, language = 'en') {
     if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180) throw new Error('Invalid coordinate');
     return `${lat},${lng}`;
   };
-  return 'https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',origin:coordinate(origin),destination:coordinate(destination),travelmode:'transit',hl:language==='zh'?'zh-CN':'en'});
+  return 'https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',origin:coordinate(origin),destination:coordinate(destination),travelmode:'transit',hl:language==='zh'?'zh-CN':'en',hl:language==='zh'?'zh-CN':'en'});
 }

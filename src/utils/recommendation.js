@@ -1,11 +1,7 @@
-import { isCoffeePlace } from "./placeFilters.js";
-import { getRoute } from "../services/routeService.js";
-import { analyzeRegion, isAttraction } from "./regionPlanning.js";
-import {
-  schedule,
-  orderPlacesByNearestNeighbor,
-  planningCost,
-} from "./itinerary.js";
+import {isCoffeePlace} from "./placeFilters.js";
+import {getRoute} from "../services/routeService.js";
+import {analyzeRegion,isAttraction} from "./regionPlanning.js";
+import {schedule,orderPlacesByNearestNeighbor,planningCost,} from "./itinerary.js";
 export const WEIGHTS = {
   interest: 22,
   crowd: 14,

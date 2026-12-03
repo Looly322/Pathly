@@ -16,3 +16,11 @@ class handler(Handler):
             if query:
                 self.path += '?' + query
         super().do_GET()
+
+    def do_POST(self):
+        url=urlsplit(self.path)
+        params=parse_qsl(url.query,keep_blank_values=True)
+        route=next((v for k,v in params if k=='__path'),None)
+        if url.path in ('/api/pathly','/api/pathly.py') and route is not None:
+            self.path='/api/'+route.lstrip('/')
+        super().do_POST()

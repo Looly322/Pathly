@@ -2,8 +2,16 @@ import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 const oldPlaces=JSON.parse(readFileSync('backend/data/current_places.json','utf8'));
 const saoPlaces=JSON.parse(readFileSync('backend/osm-validation.json','utf8')).places;
+import {readFileSync} from 'node:fs';
+const oldPlaces=JSON.parse(readFileSync('backend/data/current_places.json','utf8'));
+const saoPlaces=JSON.parse(readFileSync('backend/osm-validation.json','utf8')).places;
 const cases=[['东京',4,['美食','购物','城市漫步']],['巴黎',4,['艺术','美食']],['开罗',3,['历史文化','美食']],['纽约',3,['购物','美食','城市漫步']]];
 test.beforeEach(async({page})=>{
+ // 功能回归使用既有真实地点快照；六城实时 OTM 验收由独立脚本执行。
+ await page.route('**/api/otm/places?**',r=>{const q=new URL(r.request().url()).searchParams;const lat=+q.get('latitude'),lng=+q.get('longitude');const places=[...oldPlaces,...saoPlaces].filter(p=>Math.abs(p.latitude-lat)<.3&&Math.abs(p.longitude-lng)<.3).map(p=>({...p,photo:null,image:'http://localhost:5173/verified-test-photo.svg'}));return r.fulfill({json:{places}});});
+ await page.route('**/api/open-places?**',r=>r.fulfill({json:{places:[]}}));
+ await page.route('**/api/current-places?**',async route=>{const response=await route.fetch(),data=await response.json();data.places=data.places.map(p=>({...p,photo:null,image:null}));await route.fulfill({response,json:data});});
+ await page.route('**/api/places/localize?**',r=>r.fulfill({json:{nameZh:null,photoStatus:'missing'}}));
  // 功能回归使用既有真实地点快照；六城实时 OTM 验收由独立脚本执行。
  await page.route('**/api/otm/places?**',r=>{const q=new URL(r.request().url()).searchParams;const lat=+q.get('latitude'),lng=+q.get('longitude');const places=[...oldPlaces,...saoPlaces].filter(p=>Math.abs(p.latitude-lat)<.3&&Math.abs(p.longitude-lng)<.3).map(p=>({...p,photo:null,image:'http://localhost:5173/verified-test-photo.svg'}));return r.fulfill({json:{places}});});
  await page.route('**/verified-test-photo.svg',r=>r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="green"/></svg>'}));
@@ -124,3 +132,13 @@ test('São Paulo real open data creates three days with meals',async({page})=>{
  }
  expect(forbidden).toEqual([]);console.log(JSON.stringify({city:'São Paulo',days:names}));
 });
+
+ test('uncovered destination does not show fabricated complete plans or stability',async({page})=>{
+ await page.route('**/api/otm/places?**',r=>r.fulfill({json:{places:[]}}));
+ await page.goto('/');await page.getByLabel('目的地城市',{exact:true}).fill('巴黎');
+ await page.getByRole('button',{name:'生成我的行程 ↗',exact:true}).click();
+ await page.getByRole('dialog').locator('.city-option').first().click();
+ await expect(page.locator('.trip-result')).toBeVisible();
+ await expect(page.locator('.trip-result')).toContainText('无法生成完整行程');
+ await expect(page.locator('.trip-stats')).toHaveCount(0);await expect(page.locator('.trip-paces')).toHaveCount(0);
+ });

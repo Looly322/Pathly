@@ -6,6 +6,10 @@ for(const [city,country,items] of cases)test(`${city}: reviews on real itinerary
  const vueUrl=main.match(/from "([^"]*vue.js[^"]*)"/)[1];
  const component=await (await page.request.get('/src/components/TouristReviews.vue')).text();
  const i18nUrl=component.match(/from "([^"]*i18n\/index.js[^"]*)"/)[1];
+ const main=await (await page.request.get('/src/main.js')).text();
+ const vueUrl=main.match(/from "([^"]*vue.js[^"]*)"/)[1];
+ const component=await (await page.request.get('/src/components/TouristReviews.vue')).text();
+ const i18nUrl=component.match(/from "([^"]*i18n\/index.js[^"]*)"/)[1];
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  // 渲染生产结果页与真实规划器；固定地点输入使回归不消耗任何 POI 配额。
  await page.route('**/src/components/UnifiedTripMap.vue*',r=>r.fulfill({contentType:'text/javascript',body:'export default {template:"<div>Map test stub</div>"}'}));
@@ -13,7 +17,7 @@ for(const [city,country,items] of cases)test(`${city}: reviews on real itinerary
  await page.route('**/api/**',r=>r.fulfill({json:{photoStatus:'missing'}}));
  const places=items.map(([name,latitude,longitude],i)=>({id:'review-'+i,name,latitude,longitude,source:'opentripmap',category:'CULTURE',subcategories:['CULTURE'],city,country,...(name==='Tokyo Tower'?{website:detail}:{}),rating:4.9,total_reviews:123456}));
  const settings={date:'2026-10-15',days:3,start:'09:00',end:'20:00',budget:500,interests:['CULTURE','FOOD'],walking:'high',party:'solo',mustIds:places.map(p=>p.id),pace:'balanced'};
- await page.route('**/reviews-test',r=>r.fulfill({contentType:'text/html',body:`<meta charset="UTF-8"><div id="app"></div><script type="module">
+ await page.route('**/reviews-test',r=>r.fulfill({contentType:'text/html',body:`<meta charset="UTF-8"><meta charset="UTF-8"><div id="app"></div><script type="module">
  import {createApp,h} from '${vueUrl}';
  import Result from '/src/views/TripResultView.vue';
  import {normalizePlace} from '/src/planner/place.js';
@@ -25,6 +29,9 @@ for(const [city,country,items] of cases)test(`${city}: reviews on real itinerary
  let seen=0;
  for(let day=0;day<3;day++){
   await page.locator('.trip-days button').nth(day).click();
+  expect(errors).toEqual([]);
+  await expect(page.locator('.timeline-heading h2')).toHaveText(`第 ${day+1} 天`);
+  expect(errors).toEqual([]);
   expect(errors).toEqual([]);
   await expect(page.locator('.timeline-heading h2')).toHaveText(`第 ${day+1} 天`);
   for(const link of await page.locator('.review-button').all()){

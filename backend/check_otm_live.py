@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 from collections import Counter
-from opentripmap import request,search,details,resolve_destinations
+from opentripmap import request,search,details,resolve_destinations,resolve_destinations
 from global_places import destinations
 report=[]
 for zh,en in [('北京','Beijing'),('东京','Tokyo'),('巴黎','Paris'),('开罗','Cairo'),('马拉喀什','Marrakech'),('库斯科','Cusco')]:

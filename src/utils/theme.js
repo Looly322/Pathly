@@ -1,4 +1,4 @@
-import { ref } from "vue";
+import {ref} from "vue";
 export const themes = {
   Grape: "#3c096c",
   Ocean: "#086f88",

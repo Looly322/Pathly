@@ -1,5 +1,5 @@
-import { loadAmap, withTimeout } from "./amapService.js";
-import { hasValidCoordinates } from "../utils/geo.js";
+import {loadAmap,withTimeout} from "./amapService.js";
+import {hasValidCoordinates} from "../utils/geo.js";
 const text = (value) => (typeof value === "string" ? value : "");
 export function normalizePoi(poi, city) {
   // 不补造评分、价格、人流等字段。60 分钟只是用户可参考的计划默认值。
@@ -57,14 +57,14 @@ export async function searchPlaces(city, keyword, options = {}) {
     city: options.cityCode || city,
     citylimit: true,
     ...(options.type ? { type: options.type } : {}),
-    pageSize: 10,
-    pageIndex: 1,
+    pageSize: options.pageSize || 10,
+    pageIndex: options.pageIndex || 1,
     extensions: "all",
     languageCode: options.language === "en" ? "en" : "zh_cn",
   });
   const result = await withTimeout(
     new Promise((resolve, reject) => {
-      query.search(keyword.trim(), (status, data) => {
+      const callback = (status, data) => {
         if (status === "no_data") return resolve([]);
         if (status !== "complete")
           return reject(new Error("POI_SEARCH_FAILED"));
@@ -78,9 +78,11 @@ export async function searchPlaces(city, keyword, options = {}) {
               return true;
             }),
         );
-      });
+      };
+      if(options.center)query.searchNearBy(keyword.trim(),[options.center.longitude,options.center.latitude],options.radius||1500,callback);
+      else query.search(keyword.trim(),callback);
     }),
-    "POI_SEARCH_FAILED",
+    "POI_SEARCH_FAILED", options.timeout || 12000,
   );
   return result;
 }

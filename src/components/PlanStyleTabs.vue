@@ -1,5 +1,5 @@
 <script setup>
-import { t } from "../i18n";
+import {t} from "../i18n";
 defineProps({ modelValue: String, plans: { type: Array, default: () => [] } });
 defineEmits(["update:modelValue"]);
 </script>

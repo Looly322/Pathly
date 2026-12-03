@@ -1,5 +1,6 @@
+import {normalizeDestination} from '../utils/coordinates.js';
 import {apiJson} from '../services/apiClient.js';
-import { resolveMapCity } from '../services/cityService.js';
+import {resolveMapCity} from '../services/cityService.js';
 const cache=new Map(),pending=new Map();
 export async function resolveDestinations(query){
  const key=query.trim();if(cache.has(key))return cache.get(key);
@@ -13,7 +14,7 @@ export async function resolveDestinations(query){
    if(!Array.isArray(data.destinations))throw Error('API_INVALID_RESPONSE');
    if(!data.destinations.length)throw Error('DESTINATION_UNAVAILABLE');
    if(data.destinations[0].countryCode==='CN'){try{return await domestic;}catch{}}
-   return data.destinations;
+   return data.destinations.map(normalizeDestination);
   });
   const task=Promise.any([domestic,global]).then(found=>{cache.set(key,found);return found});pending.set(key,task);task.finally(()=>pending.delete(key)).catch(()=>{});
  }

@@ -1,6 +1,6 @@
-import { isCoffeePlace } from "../utils/placeFilters.js";
-import { resolveMapCity } from "./cityService.js";
-import { searchPlaces } from "./placeService.js";
+import {isCoffeePlace} from "../utils/placeFilters.js";
+import {resolveMapCity} from "./cityService.js";
+import {searchPlaces} from "./placeService.js";
 // 缺失评分 / 票价 / 营业时间保留为空。仅在 planning 字段存储可解释的预算和停留假设。
 const defaults = {
   nature: [120, 60, 50],

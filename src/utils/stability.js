@@ -1,4 +1,4 @@
-import { toMinutes } from "./itinerary.js";
+import {toMinutes} from "./itinerary.js";
 export function evaluateStability(itinerary, tripSettings) {
   const n = itinerary.stops.length,
     high = itinerary.stops.filter((s) => s.crowd >= 65).length,

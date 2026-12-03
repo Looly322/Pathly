@@ -1,5 +1,5 @@
 <script setup>
-import { language, t } from "../i18n";
+import {language,t} from "../i18n";
 defineProps({ modelValue: String });
 defineEmits(["update:modelValue"]);
 const popular = [

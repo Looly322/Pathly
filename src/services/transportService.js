@@ -1,5 +1,5 @@
-import { loadAmap, withTimeout } from "./amapService.js";
-import { hasValidCoordinates } from "../utils/geo.js";
+import {loadAmap,withTimeout} from "./amapService.js";
+import {hasValidCoordinates} from "../utils/geo.js";
 const number = (value) =>
   (typeof value === "number" || (typeof value === "string" && value.trim())) &&
   Number.isFinite(Number(value)) &&
@@ -78,7 +78,10 @@ export function normalizeWalking(route) {
     ],
   };
 }
-function search(service, origin, destination) {
+let nextSearchAt=0;
+async function search(service, origin, destination) {
+  const wait=Math.max(0,nextSearchAt-Date.now());nextSearchAt=Date.now()+wait+400;
+  if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
   return withTimeout(
     new Promise((resolve, reject) =>
       service.search(
@@ -94,13 +97,14 @@ function search(service, origin, destination) {
     "ROUTE_QUERY_FAILED",
   );
 }
-const cache = new Map();
+const cache = new Map(),inflight=new Map();
 export async function getTransportOptions(
   origin,
   destination,
   city,
   mode = "transit",
   refresh = false,
+  walkingPreference = "medium",
 ) {
   if (!hasValidCoordinates(origin) || !hasValidCoordinates(destination))
     throw new Error("INVALID_COORDINATES");
@@ -110,10 +114,12 @@ export async function getTransportOptions(
     destination.longitude,
     destination.latitude,
     city,
-    mode,
+    mode,walkingPreference,
   ]);
   const saved = cache.get(key);
   if (!refresh && saved && Date.now() - saved.at < 300000) return saved.value;
+  if(inflight.has(key))return inflight.get(key);
+  const job=(async()=>{
   const A = await loadAmap();
   const jobs = [search(new A.Walking({}), origin, destination)];
   if (mode !== "walking")
@@ -125,7 +131,7 @@ export async function getTransportOptions(
           policy:
             mode === "bus"
               ? A.TransferPolicy.NO_SUBWAY
-              : A.TransferPolicy.LEAST_TIME,
+              : walkingPreference==="low"?(A.TransferPolicy.LEAST_WALK??A.TransferPolicy.LEAST_TIME):A.TransferPolicy.LEAST_TIME,
           extensions: "all",
         }),
         origin,
@@ -164,4 +170,7 @@ export async function getTransportOptions(
     cache.set(key, { at: Date.now(), value });
   }
   return value;
+  })();
+  inflight.set(key,job);
+  try{return await job;}finally{inflight.delete(key);}
 }

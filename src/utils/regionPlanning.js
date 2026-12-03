@@ -1,4 +1,4 @@
-import { getRoute } from "../services/routeService.js";
+import {getRoute} from "../services/routeService.js";
 // 依据当前候选点的分布计算，避免简单把整座城市贴成“紧凑”或“分散”。
 const median = (values) => {
   const xs = [...values].sort((a, b) => a - b);

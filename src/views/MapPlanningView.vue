@@ -1,14 +1,14 @@
 <script setup>
-import { ref, computed, watch, onBeforeUnmount } from "vue";
-import { t } from "../i18n";
+import {ref,computed,watch,onBeforeUnmount} from "vue";
+import {t} from "../i18n";
 import TransportRoutes from "../components/TransportRoutes.vue";
-import { getTransportOptions } from "../services/transportService.js";
+import {getTransportOptions} from "../services/transportService.js";
 import MapPlanner from "../components/MapPlanner.vue";
 import PlaceSearchPanel from "../components/PlaceSearchPanel.vue";
 import SelectedPlacesPanel from "../components/SelectedPlacesPanel.vue";
 import CustomPlaceDialog from "../components/CustomPlaceDialog.vue";
-import { hasValidCoordinates } from "../utils/geo.js";
-import { optimizePlaceOrder } from "../utils/routeOptimizer.js";
+import {hasValidCoordinates} from "../utils/geo.js";
+import {optimizePlaceOrder} from "../utils/routeOptimizer.js";
 const props = defineProps({
   selectedCity: String,
   selectedPlaces: Array,

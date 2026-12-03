@@ -1,13 +1,10 @@
 <script setup>
-import { computed, ref, watch, onBeforeUnmount } from "vue";
-import { t, placeName } from "../i18n";
+import {computed,ref,watch,onBeforeUnmount} from "vue";
+import {t,placeName} from "../i18n";
 import MapPlanner from "./MapPlanner.vue";
 import TransportRoutes from "./TransportRoutes.vue";
-import {
-  resolveItineraryPlace,
-  isDemoPlace,
-} from "../services/itineraryMapService.js";
-import { getTransportOptions } from "../services/transportService.js";
+import {resolveItineraryPlace,isDemoPlace,} from "../services/itineraryMapService.js";
+import {getTransportOptions} from "../services/transportService.js";
 const props = defineProps({ stops: Array, active: String, city: String });
 const emit = defineEmits(["select"]);
 const live = computed(() => props.stops.some((s) => s.place.source === "amap"));

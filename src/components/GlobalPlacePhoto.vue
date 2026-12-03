@@ -1,6 +1,6 @@
 <script setup>
-import { ref, watch } from 'vue';
-import { t } from '../i18n';
+import {ref,watch} from 'vue';
+import {t} from '../i18n';
 const props=defineProps({place:Object});
 const emit=defineEmits(['retry']);
 const failed=ref(false), useFallback=ref(false);

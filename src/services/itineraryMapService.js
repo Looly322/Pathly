@@ -1,4 +1,4 @@
-import { searchPlaces } from "./placeService.js";
+import {searchPlaces} from "./placeService.js";
 // 演示坐标不用于真实地图；只有明确同名、且结果唯一的 POI 才自动匹配。
 const aliases = {
   故宫: ["故宫博物院"],

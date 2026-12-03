@@ -1,10 +1,10 @@
 <script setup>
-import { computed, ref } from "vue";
-import { t } from "../i18n";
-import { isAttraction } from "../utils/regionPlanning.js";
-import { generatePlanVariants, replacePlace } from "../utils/recommendation";
-import { schedule } from "../utils/itinerary";
-import { evaluateStability } from "../utils/stability";
+import {computed,ref} from "vue";
+import {t} from "../i18n";
+import {isAttraction} from "../utils/regionPlanning.js";
+import {generatePlanVariants,replacePlace} from "../utils/recommendation";
+import {schedule} from "../utils/itinerary";
+import {evaluateStability} from "../utils/stability";
 import MapView from "../components/MapView.vue";
 import StabilityCard from "../components/StabilityCard.vue";
 import PlanStyleTabs from "../components/PlanStyleTabs.vue";

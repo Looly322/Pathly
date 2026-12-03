@@ -33,6 +33,9 @@ try{
   await page.evaluate(()=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Street render timeout')),30000);gl.once('idle',()=>{clearTimeout(timer);resolve()});gl.setZoom(16)}));
   await page.locator('.pin').first().click();
   await page.screenshot({path:`reports/world-map-${style}/${city.name}-${language}-street.png`});
+  await page.evaluate(()=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Street render timeout')),30000);gl.once('idle',()=>{clearTimeout(timer);resolve()});gl.setZoom(16)}));
+  await page.locator('.pin').first().click();
+  await page.screenshot({path:`reports/world-map-candidate/${city.name}-${language}-street.png`});
   console.log(JSON.stringify(results.at(-1)));
  }
  await writeFile('reports/world-map-'+style+'/results.json',JSON.stringify(results,null,2));

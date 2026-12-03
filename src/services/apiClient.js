@@ -13,6 +13,7 @@ export async function apiJson(url,{timeout=25000}={}){
 export function searchErrorKey(error,fallback='planner.loadFailed'){
  const errors=error?.errors||[error];
  const codes=errors.map(e=>e?.message);
+ if(codes.includes('AMAP_NOT_CONFIGURED'))return 'planner.amapNotConfigured';
  if(codes.includes('API_NOT_DEPLOYED'))return 'planner.apiNotDeployed';
  if(codes.includes('OTM_KEY_MISSING'))return 'planner.otmKeyMissing';
  if(codes.includes('API_TIMEOUT'))return 'planner.apiTimeout';

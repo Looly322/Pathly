@@ -1,7 +1,7 @@
 <script setup>
-import { ref, watch, onBeforeUnmount } from "vue";
-import { t, language } from "../i18n";
-import { searchPlaces } from "../services/placeService.js";
+import {ref,watch,onBeforeUnmount} from "vue";
+import {t,language} from "../i18n";
+import {searchPlaces} from "../services/placeService.js";
 const props = defineProps({
   city: String,
   cityCode: String,

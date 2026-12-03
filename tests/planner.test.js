@@ -58,7 +58,7 @@ test('food interest does not fill a day with repeated cafes',()=>{
 });
 test('AMap hierarchical park/plaza types use the most specific category',()=>{
  const p=normalizePlace({id:'park',name:'北海公园',source:'amap',latitude:39.9,longitude:116.4,categories:[{name:'风景名胜'},{name:'公园广场'},{name:'公园'}],category:'poi'});
- assert.equal(p.category,'NATURE');assert.equal(p.estimatedDuration,100);
+ assert.equal(p.category,'NATURE');assert.equal(p.estimatedDuration,90);assert.equal(p.visit.type,'cityPark');
 });
 test('specific cuisine falls back to the restaurant parent instead of becoming an attraction',()=>{
  const p=normalizePlace({id:'food',name:'新疆特色烧烤',source:'amap',categories:[{name:'餐饮服务'},{name:'中餐厅'},{name:'新疆菜'}],latitude:39.9,longitude:116.4});

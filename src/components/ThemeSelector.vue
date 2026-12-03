@@ -1,7 +1,7 @@
 <script setup>
-import { ref } from "vue";
-import { themes, theme, customColor, setTheme } from "../utils/theme";
-import { t } from "../i18n";
+import {ref} from "vue";
+import {themes,theme,customColor,setTheme} from "../utils/theme";
+import {t} from "../i18n";
 const open = ref(false);
 </script>
 <template>

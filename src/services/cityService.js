@@ -1,6 +1,6 @@
-import { loadAmap, withTimeout } from "./amapService.js";
-import { hasValidCoordinates } from "../utils/geo.js";
-import { cityNames } from "../data/mockPlaces/index.js";
+import {loadAmap,withTimeout} from "./amapService.js";
+import {hasValidCoordinates} from "../utils/geo.js";
+import {cityNames} from "../data/mockPlaces/index.js";
 export function resolveCity(cityName) {
   const name = cityName.trim();
   const key = Object.keys(cityNames).find((key) =>
