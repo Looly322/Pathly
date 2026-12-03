@@ -4,22 +4,23 @@ import {isConfigured,supabase,signupsEnabled} from '../vendor/cairn/client.js';
 import {user,passwordRecovery,startAuth,stopAuth,signIn,signUp,signOut,resetPassword,updatePassword} from '../vendor/cairn/auth.js';
 import {loadTrips,getInvite,acceptInvite} from '../vendor/cairn/trips.js';
 import {cloudMessage,stopShared} from '../collaboration/session.js';
-const emit=defineEmits(['open']);const opened=ref(false),mode=ref('login'),email=ref(''),password=ref(''),nickname=ref(''),avatar=ref('🌿'),busy=ref(false),message=ref(''),trips=ref([]),allowSignup=ref(false),invite=ref(null);
+const emit=defineEmits(['open','account']);const opened=ref(false),mode=ref('login'),email=ref(''),password=ref(''),nickname=ref(''),avatar=ref('🌿'),busy=ref(false),message=ref(''),trips=ref([]),allowSignup=ref(false),invite=ref(null);
 const token=ref(sessionStorage.getItem('pathly.pendingInvite')||'');
 if(location.hash.startsWith('#invite=')){const value=location.hash.slice(8);if(/^[0-9a-f-]{36}$/i.test(value)){token.value=value;sessionStorage.setItem('pathly.pendingInvite',value);history.replaceState(history.state,'',location.pathname+location.search);opened.value=true;}}
 async function run(action){if(busy.value)return;busy.value=true;message.value='';try{await action();}catch(e){message.value=cloudMessage(e);}finally{busy.value=false;}}
 async function refresh(){if(user.value)trips.value=await loadTrips();}
-async function show(){opened.value=true;await run(async()=>{await refresh();if(token.value&&isConfigured)invite.value=(await getInvite(token.value))[0]||null;});}
+async function show(){if(user.value&&!passwordRecovery.value&&!token.value){emit('account');return;}opened.value=true;await run(async()=>{await refresh();if(token.value&&isConfigured)invite.value=(await getInvite(token.value))[0]||null;});}
 async function authenticate(){await run(async()=>{
  const action=passwordRecovery.value?()=>updatePassword(password.value):mode.value==='signup'?()=>signUp(email.value,password.value):mode.value==='reset'?()=>resetPassword(email.value):()=>signIn(email.value,password.value);
  const result=await action();if(result.error)throw result.error;password.value='';
- message.value=mode.value==='reset'?'若邮箱可用，重置邮件将发送到该邮箱。':mode.value==='signup'&&!result.data?.session?'请查收确认邮件；完成验证后登录。':'操作成功。';await refresh();
+ message.value=mode.value==='reset'?'若邮箱可用，重置邮件将发送到该邮箱。':mode.value==='signup'&&!result.data?.session?'请查收确认邮件；完成验证后登录。':'操作成功。';await refresh();if(user.value&&!token.value&&!passwordRecovery.value){opened.value=false;emit('account');}
  });}
 async function profile(){await run(async()=>{const {error}=await supabase.auth.updateUser({data:{nickname:nickname.value.trim().slice(0,40),avatar:avatar.value}});if(error)throw error;message.value='个人资料已保存。';});}
 async function join(){await run(async()=>{const id=await acceptInvite(token.value);sessionStorage.removeItem('pathly.pendingInvite');token.value='';invite.value=null;opened.value=false;emit('open',id);});}
 watch(user,(next,old)=>{nickname.value=next?.user_metadata?.nickname||'';avatar.value=next?.user_metadata?.avatar||'🌿';if(next?.id!==old?.id){stopShared();trips.value=[];}if(opened.value&&next)run(refresh);});
 watch(passwordRecovery,value=>{if(value)opened.value=true;});
 onMounted(()=>{startAuth();signupsEnabled().then(v=>allowSignup.value=v);if(token.value)show();});onBeforeUnmount(stopAuth);
+defineExpose({show});
 </script>
 <template><button class="text-button" @click="show">{{user?(user.user_metadata?.avatar||'🌿')+' '+(user.user_metadata?.nickname||'我的旅行'):'登录 / 注册'}}</button>
 <Teleport to="body"><div v-if="opened" class="cloud-shade" @click.self="!passwordRecovery&&(opened=false)"><section class="cloud-dialog" role="dialog" aria-modal="true" aria-label="Pathly 个人中心" @keydown.esc="!passwordRecovery&&(opened=false)"><header><div><span class="section-kicker">TRAVEL, TOGETHER</span><h2>{{passwordRecovery?'设置新密码':user?'我的旅行':'让下一段旅程，有人同行'}}</h2></div><button class="text-button" aria-label="关闭个人中心" :disabled="passwordRecovery" @click="opened=false">×</button></header>
