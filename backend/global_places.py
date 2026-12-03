@@ -8,6 +8,7 @@ import unicodedata
 import os
 from pathlib import Path
 import ssl
+import tempfile
 import threading
 import time
 from urllib.parse import urlencode, urlparse, parse_qs, urlparse, parse_qs
@@ -44,6 +45,15 @@ class ApiError(Exception):
         self.status = status
 
 
+def read_cached_json(cache, max_age):
+    try:
+        if time.time() - cache.stat().st_mtime < max_age:
+            return json.loads(cache.read_text(encoding='utf-8'))
+    except (OSError, UnicodeError, ValueError):
+        pass
+    return None
+
+
 def get_json(url, headers=None, timeout=6, refresh=False):
     """缓存真实响应并串行限速；不缓存失败，不记录凭据，不自动重试扣额度请求。"""
     remaining=getattr(REQUEST_DEADLINE,'at',float('inf'))-time.monotonic()
@@ -51,18 +61,21 @@ def get_json(url, headers=None, timeout=6, refresh=False):
     timeout=min(timeout,remaining)
     cache = CACHE / (hashlib.sha256(url.encode()).hexdigest() + '.json')
     host = urlparse(url).hostname
+    max_age = 2592000 if host == 'geocoding-api.open-meteo.com' else 604800
     if host and ('foursquare.com' in host):
         raise ApiError('PROVIDER_DISABLED',410)
     with LOCK_GUARD:
         lock = LOCKS.setdefault(host, threading.Lock())
     # 缓存命中不排队；各数据源独立限速，图片服务不阻塞地点搜索。
-    if not refresh and cache.exists() and time.time() - cache.stat().st_mtime < (2592000 if host=='geocoding-api.open-meteo.com' else 604800):
-        return json.loads(cache.read_text())
+    cached = None if refresh else read_cached_json(cache, max_age)
+    if cached is not None:
+        return cached
     if not lock.acquire(timeout=timeout): raise ApiError('UPSTREAM_BUSY',503)
     try:
         if time.monotonic()<COOLDOWNS.get(host,0): raise ApiError('UPSTREAM_429',429)
-        if not refresh and cache.exists() and time.time() - cache.stat().st_mtime < (2592000 if host=='geocoding-api.open-meteo.com' else 604800):
-            return json.loads(cache.read_text())
+        cached = None if refresh else read_cached_json(cache, max_age)
+        if cached is not None:
+            return cached
         remaining=getattr(REQUEST_DEADLINE,'at',float('inf'))-time.monotonic()
         if remaining<=0:raise ApiError('UPSTREAM_TIMEOUT',504)
         timeout=min(timeout,remaining)
@@ -89,7 +102,18 @@ def get_json(url, headers=None, timeout=6, refresh=False):
             raise
         except Exception:
             raise ApiError('UPSTREAM_UNAVAILABLE') from None
-        cache.write_text(json.dumps(data, ensure_ascii=False))
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=CACHE, delete=False) as output:
+                temporary = Path(output.name)
+                json.dump(data, output, ensure_ascii=False)
+            temporary.replace(cache)
+        except OSError:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
         return data
     finally:
         lock.release()
@@ -167,7 +191,7 @@ def current_places(params):
         radius=float(params.get('radius',40000))
         if not (-90<=lat<=90 and -180<=lng<=180 and 0<radius<=100000): raise ValueError()
     except (KeyError,ValueError): raise ApiError('INVALID_COORDINATES',400)
-    records=json.loads((ROOT/'data/current_places.json').read_text())
+    records=json.loads((ROOT/'data/current_places.json').read_text(encoding='utf-8'))
     query=params.get('query','').casefold().strip()
     result=[p for p in records if p.get('countryCode')==params.get('countryCode') and distance_m((lat,lng),(p['latitude'],p['longitude']))<=radius]
     if query: result=[p for p in result if query in p['name'].casefold()]

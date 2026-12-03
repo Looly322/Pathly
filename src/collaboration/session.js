@@ -43,8 +43,8 @@ export async function refreshShared(){
   if(epoch!==generation||seq!==fetchSeq)return;
   shared.role=members.find(m=>m.user_id===user.value?.id)?.role||null;
   if(doc.revision>shared.revision){
-   if(shared.dirty||shared.saving){shared.remote=doc;shared.error=cloudMessage('REVISION_CONFLICT');clearTimeout(autosave);}
-   else{shared.revision=doc.revision;latest=doc.snapshot;applyRemote(doc.snapshot);}
+   shared.remote=doc;
+   if(shared.dirty||shared.saving){shared.error=cloudMessage('REVISION_CONFLICT');clearTimeout(autosave);}
   }
  }catch(error){if(epoch===generation&&seq===fetchSeq){shared.connected=false;shared.role=null;shared.error='无法确认共享访问权限，已暂停编辑。请重试连接或联系创建者。';}}
 }

@@ -51,7 +51,9 @@ Compass、OR-Tools 的源码审计及正式接入仍未完成。本轮没有把�
 
 没有复制 hybrid_planner.py 的第二套服务与供应商规划器，也没有声称移植整个 TripWeave 产品。真实模型尚未获授权调用；这部分是已接线、待真实模型验收。
 
-### trip-planner 完整消费核算子系统（MIT）
+### 曾使用的 trip-planner 消费核算子系统（MIT）
+
+以下为历史来源记录。相关记账模块已从当前源码移除。
 
 `src/core.js` 的整个 expenses 区段（toHome/balances/settleUp/spendByCategory）直接复制到 `src/vendor/trip-planner/expenses.js`，算法正文不改，只加来源注释及 ESM exports。保留 `third_party/trip-planner-MIT.txt`。
 

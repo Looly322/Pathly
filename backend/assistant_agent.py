@@ -11,7 +11,7 @@ from vendor.tripweave.llm import OpenAICompatibleLLM
 from vendor.tripweave.types import ChatMessage
 from global_places import ApiError
 
-TOOLS=json.loads((Path(__file__).resolve().parents[1]/'src/assistant/tools.json').read_text())
+TOOLS=json.loads((Path(__file__).resolve().parents[1]/'src/assistant/tools.json').read_text(encoding='utf-8'))
 LOCK=threading.Lock()
 CALLS=[]
 

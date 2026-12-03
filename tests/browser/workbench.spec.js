@@ -13,7 +13,8 @@ async function scriptedPreview(page){
 }
 test('unconfigured assistant cannot request a model; comparison remains available',async({page})=>{
  await page.goto('/tests/fixtures/workbench.html');await page.locator('.assistant-journal summary').click();
- await expect(page.getByRole('button',{name:'看看修改建议',exact:true})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'看看修改建议',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('link',{name:'前往行程编辑'})).toBeVisible();
  await page.getByRole('button',{name:'计算当前日期对比',exact:true}).click();await expect(page.getByRole('table')).toBeVisible();
 });
 test('explicit component test response waits for confirmation',async({page})=>{
@@ -31,6 +32,24 @@ test('actual result view cross-day editing, map data and undo',async({page})=>{
  await page.route('https://**/*',r=>r.abort());
  await page.goto('/tests/fixtures/workbench.html?full');
  await expect(page.locator('.trip-result')).toBeVisible();
+ await expect(page.locator('.cover-frame img.local-cover')).toBeVisible();
+ const timeline=await page.locator('.journey-timeline').innerText();
+ await page.locator('.trip-days button').nth(1).click();
+ await page.locator('.trip-days button').first().click();
+ await expect.poll(()=>page.locator('.journey-timeline').innerText()).toBe(timeline);
+ await page.getByText('导出当前行程',{exact:true}).click();
+ for(const [label,extension,contents] of [
+  ['日历 (.ics)','.ics','BEGIN:VEVENT'],
+  ['地图停靠点 (.gpx)','.gpx','<rtept'],
+  ['文字行程 (.md)','.md','甲博物馆'],
+ ]){
+  const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:label,exact:true}).click()]);
+  expect(download.suggestedFilename()).toMatch(new RegExp(extension.replace('.','[.]')+'$'));
+  const data=await download.createReadStream();
+  const chunks=[];for await(const chunk of data)chunks.push(chunk);
+  expect(Buffer.concat(chunks).toString('utf8')).toContain(contents);
+ }
+ await expect.poll(()=>page.locator('.journey-timeline').innerText()).toBe(timeline);
  const card=page.locator('.trip-event').filter({hasText:'甲博物馆'});
  await card.getByRole('combobox',{name:'移至日期',exact:true}).selectOption('1');
  await expect(page.locator('.trip-event').filter({hasText:'甲博物馆'})).toHaveCount(0);
