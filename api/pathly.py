@@ -9,7 +9,14 @@ class handler(Handler):
     def do_GET(self):
         url = urlsplit(self.path)
         params = parse_qsl(url.query, keep_blank_values=True)
+        amap = next((value for key, value in params if key == '__amap'), None)
         route = next((value for key, value in params if key == '__path'), None)
+        if url.path in ('/api/pathly', '/api/pathly.py') and amap is not None:
+            self.path = '/_AMapService/' + amap.lstrip('/')
+            query = urlencode([(key, value) for key, value in params if key not in ('__path', '__amap')])
+            if query:
+                self.path += '?' + query
+            return super().do_GET()
         if url.path in ('/api/pathly', '/api/pathly.py') and route is not None:
             self.path = '/api/' + route.lstrip('/')
             query = urlencode([(key, value) for key, value in params if key != '__path'])

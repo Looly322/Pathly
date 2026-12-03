@@ -143,5 +143,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
 if __name__ == '__main__':
-    print('Pathly backend: http://127.0.0.1:8787', flush=True)
-    ThreadingHTTPServer(('127.0.0.1', 8787), Handler).serve_forever()
+    import os
+    port = int(os.environ.get('PATHLY_API_PORT', '8787'))
+    print(f'Pathly backend: http://127.0.0.1:{port}', flush=True)
+    ThreadingHTTPServer(('127.0.0.1', port), Handler).serve_forever()

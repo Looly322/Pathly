@@ -32,7 +32,7 @@ function valid(){return form.selectedCity.trim()&&form.date&&form.days>=1&&form.
 function submit(){error.value=!valid();if(!error.value)emit('generate',payload());}
 function openMap(){error.value=!valid();if(!error.value)emit('open-map',payload());}
 const words=computed(()=>copy[language.value]),langIndex=computed(()=>language.value==='zh'?0:1);
-// The private video/poster are optional runtime assets, not build imports.
+// Original homepage media is tracked; keep a graceful fallback on network failure.
 const heroPoster=ref('/videos/pathly-journey-nov17-poster.webp'),posterFailed=ref(false);
 function posterError(){if(heroPoster.value==='/images/home/dolomites.webp')posterFailed.value=true;else heroPoster.value='/images/home/dolomites.webp';}
 const hero=ref(null),paused=ref(false),reduced=ref(false),selectionNotice=ref(''),videoAvailable=ref(false);let media;
