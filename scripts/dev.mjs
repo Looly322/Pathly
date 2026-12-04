@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 const children = [];
+const apiPort = process.env.PATHLY_API_PORT || '8787';
 try {
-  const response = await fetch('http://127.0.0.1:8787/api/health', { signal: AbortSignal.timeout(1000) });
+  const response = await fetch(`http://127.0.0.1:${apiPort}/api/health`, { signal: AbortSignal.timeout(1000) });
   if (!response.ok) throw new Error('Backend unavailable');
 } catch {
   children.push(spawn('python3', ['backend/server.py'], { stdio: 'inherit' }));

@@ -25,7 +25,7 @@ test('failed transit never silently becomes a five-hour walk; overseas/cancelled
 });
 test('shortlisted real traffic unlocks a feasible second stop without shortening visits',async()=>{
  const hotel=p('hotel',121.05),museum=p('museum',121.46,120),temple=p('temple',121.445,60,'religious');
- const s={...settings,hotel,routes:{[routeKey(hotel,museum)]:{...route(6360),fetchedAt:Date.now()},[routeKey(museum,hotel)]:{...route(6420),fetchedAt:Date.now()}}};
+ const s={...settings,start:'08:00',end:'22:00',mealWindows:{LUNCH:{start:'11:30',end:'15:00'},DINNER:{start:'17:30',end:'21:30'}},hotel,routes:{[routeKey(hotel,museum)]:{...route(6360),fetchedAt:Date.now()},[routeKey(museum,hotel)]:{...route(6420),fetchedAt:Date.now()}}};
  const day={...scheduleDay([museum],s,'relaxed'),date:s.date};
  const extra=await collectRoutePairs(candidateRoutePairs(day,[temple],s),{countryCode:'CN'},s,()=>true,{query:async(a,b)=>({options:[route(a===hotel||b===hotel?6120:1620)]})});
  const filled=fillDay(day,[temple],{...s,routes:{...s.routes,...extra}},'relaxed');assert.equal(filled.items.length,2);assert.deepEqual(filled.conflicts,[]);assert.equal(filled.items.find(i=>i.place.id==='museum').duration,135);assert.equal(filled.items.find(i=>i.place.id==='temple').duration,75);

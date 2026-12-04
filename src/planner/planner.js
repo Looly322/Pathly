@@ -1,7 +1,7 @@
 import {constrainedOrdering} from './constrainedOrdering.js';
 import {sightseeingEligible} from './attractionEligibility.js';
 import {visitDuration,withVisitProfile,collapseContained,containedBy} from './visitDuration.js';
-import {assignRestaurants} from './dining.js';
+import {assignRestaurants,mealDuration} from './dining.js';
 import {recommendationValue,visitTimingPenalty} from './recommendationValue.js';
 import {evaluatePlan} from './planQuality.js';
 import {dedupePlaces,samePlace} from './identity.js';
@@ -45,30 +45,40 @@ export function scheduleDay(items,settings,pace,foodPlaces=[]){
   const scheduleConflicts=[];if(items.length>1&&items.some(i=>(i.place||i).visit?.fullDay))scheduleConflicts.push('dedicatedDay');const style=PACES[pace],events=[],end=minutes(settings.end),windows=mealWindows(settings),usedFood=new Set(items.map(i=>(i.place||i).id));
   let cursor=minutes(settings.start),last=settings.hotel||settings.origin||null,continuous=0,restDone=false;
   const push=(event,start,duration)=>{start=roundStart(start);events.push({...event,start,end:start+duration,duration});cursor=start+duration;};
-  const rest=()=>{if(windows.length&&roundStart(cursor+style.rest)+Math.min(60,windows[0].end-windows[0].start)>windows[0].end)meal(windows.shift());push({id:'rest-'+events.length,kind:'REST',activityType:'REST',reason:'rest',travel:{minutes:0}},cursor,style.rest);continuous=0;restDone=true;};
+  const durationForWindow=w=>mealDuration(settings.assignedMeals?.[w.slot],settings,pace);
+  // A partial day ending at the opening of a meal window need not include that meal.
+  for(let index=windows.length-1;index>=0;index--){
+    const window=windows[index];
+    if(!settings.assignedMeals?.[window.slot]&&!settings.mealWindows?.[window.slot]
+      &&window.end-window.start<durationForWindow(window))windows.splice(index,1);
+  }
+  const rest=()=>{
+    const window=windows[0], assigned=window&&settings.assignedMeals?.[window.slot];
+    const mealTravel=assigned?travelBetween(last,assigned,settings).minutes:0;
+    if(window&&roundStart(roundStart(cursor)+style.rest+mealTravel)+durationForWindow(window)>window.end)meal(windows.shift());
+    push({id:'rest-'+events.length,kind:'REST',activityType:'REST',reason:'rest',travel:{minutes:0}},cursor,style.rest);continuous=0;restDone=true;
+  };
   function meal(w,near=null){
-    let duration=Math.min(60,w.end-w.start);
+    let duration=durationForWindow(w);
     const assigned=settings.assignedMeals?.[w.slot];let candidate=assigned||null,route={minutes:0,km:0,walking:0,estimated:true};
     if(!assigned&&last){
       const anchor=near||last;
       const options=foodPlaces.filter(p=>!usedFood.has(p.id)&&distance(anchor,p)<1.5).map(p=>({p,route:travelBetween(last,p,settings)})).sort((a,b)=>a.route.minutes-b.route.minutes);
       for(const option of options){
-        const at=roundStart(Math.max(cursor+option.route.minutes,w.start,Math.min(w.preferred,w.end-duration)));
-        const availableDuration=Math.min(duration,w.end-at);
-        if(availableDuration<30)continue;
-        const opening=openingSlot(option.p,settings.planningDate||settings.date,at,availableDuration);
-        if(option.route.minutes<=travelBetween(last,anchor,settings).minutes+20&&opening.status!=='closed'&&roundStart(opening.start)+availableDuration<=w.end){candidate=option.p;route=option.route;duration=availableDuration;break;}
+        const proposedDuration=mealDuration(option.p,settings,pace);
+        const at=roundStart(Math.max(cursor+option.route.minutes,w.start,Math.min(w.preferred,w.end-proposedDuration)));
+        const opening=openingSlot(option.p,settings.planningDate||settings.date,at,proposedDuration);
+        if(option.route.minutes<=travelBetween(last,anchor,settings).minutes+20&&opening.status!=='closed'&&roundStart(opening.start)+proposedDuration<=w.end){candidate=option.p;route=option.route;duration=proposedDuration;break;}
       }
     }
     if(assigned)route=travelBetween(last,assigned,settings);
     // If dining at the last stop would prevent a timely return, dine near the hotel.
     // Never relocate a user-specified restaurant. The return journey is still charged.
-    if(!assigned&&settings.hotel&&w.slot==='DINNER'&&roundStart(w.start+30+travelBetween(candidate||last,settings.hotel,settings).minutes)>end){candidate=null;near=settings.hotel;}
+    if(!assigned&&settings.hotel&&w.slot==='DINNER'&&roundStart(Math.max(w.start,cursor+route.minutes))+duration+travelBetween(candidate||last,settings.hotel,settings).minutes>end){candidate=null;near=settings.hotel;duration=durationForWindow(w);}
     if(!candidate) route=near?travelBetween(last,near,settings):{minutes:0,km:0,walking:0,estimated:true};
     const returnMinutes=settings.hotel&&w.slot==='DINNER'?travelBetween(candidate||near||last,settings.hotel,settings).minutes:0;
     const latest=Math.min(w.end,end-returnMinutes);
     let start=roundStart(Math.max(cursor+route.minutes,w.start,Math.min(near?Math.max(w.start,cursor+route.minutes):w.preferred,latest-duration)));
-    duration=Math.max(30,Math.min(duration,latest-start));
     if(candidate)start=roundStart(openingSlot(candidate,settings.planningDate||settings.date,start,duration).start);
     push({id:w.slot,kind:'MEAL',activityType:'FOOD',slot:w.slot,place:candidate||null,mealType:assigned?'specified':candidate?'recommended':'reservation',foodCandidate:{category:'FOOD',near:(near||last)?{id:(near||last).id,name:(near||last).name,latitude:(near||last).latitude,longitude:(near||last).longitude}:null,matchedId:candidate?.id||null},reason:settings.interests.includes('FOOD')?'foodMeal':'meal',travel:route,window:w},start,duration);
     if(candidate){usedFood.add(candidate.id);last=candidate;}else if(near)last=near;continuous=0;
@@ -80,8 +90,16 @@ export function scheduleDay(items,settings,pace,foodPlaces=[]){
     const internalMeals=[];
     const internal=place.visit?.internalBreaks||(duration>=240&&['majorMuseum','museum','historicComplex'].includes(place.visit?.type));
     let route=travelBetween(last,place,settings);
-    if(!internal&&windows.length&&roundStart(Math.max(cursor,place.category==='NIGHTLIFE'?1080:cursor)+route.minutes+(last?style.buffer:0))+duration>windows[0].end-30) {meal(windows.shift(),events.some(e=>e.kind==='ACTIVITY')?null:place);route=travelBetween(last,place,settings);}
     if(!internal&&continuous+duration+route.minutes>180&&continuous>0){rest();route=travelBetween(last,place,settings);}
+    if(!internal&&windows.length){
+      const window=windows[0], upcoming=roundStart(Math.max(cursor,place.category==='NIGHTLIFE'?1080:cursor)+route.minutes+(last?style.buffer:0));
+      const mealPlace=settings.assignedMeals?.[window.slot];
+      const afterVisit=upcoming+duration+(mealPlace?travelBetween(place,mealPlace,settings).minutes:0);
+      if(roundStart(afterVisit)+durationForWindow(window)>window.end){
+        meal(windows.shift(),events.some(e=>e.kind==='ACTIVITY')?null:place);
+        route=travelBetween(last,place,settings);
+      }
+    }
     if(place.category==='NIGHTLIFE')cursor=Math.max(cursor,1080);
     let start=roundStart(cursor+route.minutes+(last?style.buffer:0));
     const slot=openingSlot(place,settings.planningDate||settings.date,start,duration);start=roundStart(slot.start);
@@ -140,23 +158,35 @@ export function fillDay(day,candidates,settings,pace,food=[]){
  }
  return {...next,underfilled:next.items.length<2&&!next.items.some(i=>i.place.visit?.fullDay)};
 }
-export function generateItineraries(candidatePlaces,settings){
+export function generateItineraries(candidatePlaces,settings,proposedDays=null){
   settings={...settings,origin:settings.hotel||settings.origin};
-  const deduped=dedupePlaces(candidatePlaces.map(p=>p.visit||!p.source?p:withVisitProfile(p)).filter(p=>validPlace(p)&&(p.planningEligible!==false||settings.mustIds?.includes(p.id))),settings.mustIds);
+  const deduped=dedupePlaces(candidatePlaces.map(p=>p.visit||!p.source?p:withVisitProfile(p)).filter(p=>validPlace(p)&&(p.planningEligible!==false||settings.mustIds?.includes(p.id))),[...Object.keys(settings.lockedSlots||{}),...(settings.mustIds||[])]);
  const {places:unique,covered}=collapseContained(deduped,settings.mustIds||[]);
  const originalMust=(settings.mustIds||[]).map(id=>deduped.find(p=>p.duplicateIds.includes(id))?.id||id);
+ const canonicalId=id=>deduped.find(p=>p.duplicateIds.includes(id))?.id||id;
+ proposedDays=Array.isArray(proposedDays)?proposedDays.map(ids=>Array.isArray(ids)?ids.map(canonicalId):ids):null;
  settings={...settings,mustIds:[...new Set(originalMust.map(id=>covered.find(c=>c.id===id)?.parentId||id))]};
   return Object.keys(PACES).map(pace=>{
     const used=new Set(),days=[],food=unique.filter(p=>p.category==='FOOD'&&!settings.mustIds?.includes(p.id));
     const core=unique.filter(p=>sightseeingEligible(p,settings)&&(p.category!=='ENTERTAINMENT'||settings.interests.includes('ENTERTAINMENT')||settings.mustIds?.includes(p.id))&&(!p.isOutskirts||settings.mustIds?.includes(p.id))&&(p.category!=='FOOD'||settings.mustIds?.includes(p.id))&&(p.category!=='CAFE'||settings.interests.includes('FOOD')||settings.mustIds?.includes(p.id)));
+    const useProposal=pace===settings.pace&&Array.isArray(proposedDays)&&proposedDays.length===Number(settings.days)&&!Object.keys(settings.preservedDays||{}).length
+      &&proposedDays.every(ids=>Array.isArray(ids)&&ids.length>0&&ids.length<=12&&ids.every(id=>core.some(p=>p.id===id)))
+      &&new Set(proposedDays.flat()).size===proposedDays.flat().length;
     for(let day=0;day<settings.days;day++){
       const date=new Date(settings.date+'T12:00:00');date.setDate(date.getDate()+day);
       const dayDate=`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
       const daySettings={...settings,planningDate:dayDate};
+      if(useProposal){
+        const selected=proposedDays[day].map(id=>core.find(p=>p.id===id));
+        const schedule=scheduleDay(selected,daySettings,pace,food.filter(p=>!used.has(p.id)));
+        schedule.usedFood.forEach(id=>used.add(id));
+        days.push({...schedule,day:day+1,date:dayDate,underfilled:selected.length<2&&!selected.some(p=>p.visit?.fullDay)});
+        continue;
+      }
       const preserved=settings.preservedDays?.[dayDate];
       if(preserved){const fixed=scheduleDay(preserved.items,{...daySettings,assignedMeals:preserved.mealAssignments},pace,food.filter(p=>!used.has(p.id)));fixed.events.filter(e=>e.place).forEach(e=>used.add(e.place.id));days.push({...fixed,day:day+1,date:dayDate,underfilled:fixed.fatigue.activities<2});continue;}
-      const reserved=new Set(Object.values(settings.preservedDays||{}).flatMap(d=>d.events.filter(e=>e.place).map(e=>e.place.id)));
-      const available=core.filter(p=>!used.has(p.id)&&!reserved.has(p.id));
+      const reserved=Object.values(settings.preservedDays||{}).flatMap(d=>d.events.filter(e=>e.kind==='ACTIVITY'&&e.place).map(e=>e.place));
+      const available=core.filter(p=>!used.has(p.id)&&!reserved.some(place=>samePlace(p,place)));
       // 将有限候选分配到各天，避免第一天耗尽候选、后续重复景点。
       const requiredCount=available.filter(p=>settings.mustIds?.includes(p.id)).length;
       const max=Math.max(Math.min(PACES[pace].max,Math.ceil(available.length/(settings.days-day))),Math.ceil(requiredCount/(settings.days-day)));
@@ -193,19 +223,24 @@ export function generateItineraries(candidatePlaces,settings){
       selected.forEach(p=>used.add(p.id));schedule.usedFood.forEach(id=>used.add(id));
       days.push({...schedule,day:day+1,date:`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`,underfilled:selected.length<2&&!selected.some(p=>p.visit?.fullDay),availableCount:available.length});
     }
-    improveDays(days,settings,pace,scheduleDay,eventWeather);
-    const unplacedRestaurants=assignRestaurants(days,settings.restaurants,settings,pace,scheduleDay);
+    if(!useProposal)improveDays(days,settings,pace,scheduleDay,eventWeather);
+    const unplacedRestaurants=assignRestaurants(days,settings.restaurants,settings,pace,scheduleDay,preferenceScore);
     for(let index=0;index<days.length;index++){
-      if(settings.preservedDays?.[days[index].date])continue;
-      const taken=new Set(days.flatMap(d=>d.events.filter(e=>e.place).map(e=>e.place.id)));
-      days[index]=fillDay(days[index],core.filter(p=>!taken.has(p.id)),settings,pace,food.filter(p=>!taken.has(p.id)));
+      if(useProposal||settings.preservedDays?.[days[index].date])continue;
+      const taken=days.flatMap(d=>d.events.filter(e=>e.place).map(e=>e.place));
+      days[index]=fillDay(days[index],core.filter(p=>!taken.some(place=>samePlace(p,place))),settings,pace,food.filter(p=>!taken.some(place=>samePlace(p,place))));
     }
-    improveDays(days,settings,pace,scheduleDay,eventWeather);
+    if(!useProposal)improveDays(days,settings,pace,scheduleDay,eventWeather);
     const planned=new Set(days.flatMap(d=>d.events.filter(e=>e.place).map(e=>e.place.id)));
     const included=covered.filter(p=>planned.has(p.parentId));for(const child of included)planned.add(child.id);
     const unplacedMust=(settings.mustIds||[]).filter(id=>!planned.has(id));
     const unplacedDetails=unplacedMust.map(id=>{const p=unique.find(p=>p.id===id);return {id,name:p?.name||id,attempts:days.map(d=>{if(!p)return {date:d.date,conflicts:['missingPlace'],overflow:0};const trial=scheduleDay([p],{...settings,planningDate:d.date},pace,[]);return {date:d.date,conflicts:trial.conflicts.length?trial.conflicts:['capacity'],overflow:trial.overflow};})};});
     const plan={id:pace,days,included,unplacedRestaurants,unplacedMust,unplacedDetails,unused:unique.filter(p=>!planned.has(p.id))};
-    plan.quality=evaluatePlan(plan,settings);return plan;
+    plan.quality=evaluatePlan(plan,settings);
+    if(useProposal&&(unplacedMust.length||unplacedRestaurants.length||plan.quality.issues.some(issue=>issue.severity==='error')
+      ||days.some((d,i)=>d.items.length!==proposedDays[i].length||d.items.some((item,j)=>item.place.id!==proposedDays[i][j])))){
+      return generateItineraries(candidatePlaces,settings).find(variant=>variant.id===pace);
+    }
+    return plan;
   });
 }

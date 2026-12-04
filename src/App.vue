@@ -1,5 +1,7 @@
 <script setup>
 import CloudAccount from './components/CloudAccount.vue';
+import AccountView from './views/AccountView.vue';
+import PlaceSearchPanel from './components/PlaceSearchPanel.vue';
 import {user as cloudUser} from './vendor/cairn/auth.js';
 import {shared,openShared,stopShared,createShared,markSharedEdited,receiveSharedSnapshot,currentDraft,cloudMessage} from './collaboration/session.js';
 import {tripDraft,updateDraft,newDraft} from './state/tripDraft';
@@ -14,17 +16,20 @@ import LanguageSelector from './components/LanguageSelector.vue';
 import ThemeSelector from './components/ThemeSelector.vue';
 import HomeView from './views/HomeView.vue';
 import TripResultView from './views/TripResultView.vue';
+import {requestItinerarySuggestion} from './services/itinerarySuggestion.js';
 import UnifiedTripMap from './components/UnifiedTripMap.vue';
 import {resolveDestinations} from './providers/destinationResolver';
 import {getCandidatePlaces} from './providers/placeProvider';
 import {normalizePlace} from './planner/place';
 import {haversineDistance} from './utils/geo';
 const page=ref('home'),settings=ref(JSON.parse(JSON.stringify(tripDraft))),selectedCity=ref(tripDraft.selectedCity),destination=ref(null),candidates=ref([]),places=ref([]),busy=ref(false),error=ref(''),limited=ref(false),pending=ref([]),must=ref([]),active=ref(''),pickNotice=ref(false);
-const headerEntered=ref(false);
+const headerEntered=ref(false),accountControl=ref(null);
+function openAccount(){returnPage.value=page.value==='result'?'result':'home';page.value='account';window.scrollTo(0,0);}
 const cloudTripId=ref(null),cloudError=ref('');
 const restored=ref(null),latestSnapshot=ref(null),resultKey=ref(0),returnPage=ref('home');
 const dataWarnings=ref([]);
 let version=0,action='generate';
+const itinerarySuggestion=ref(null);
 const destinationName=city=>language.value==='zh'?city.displayName:city.canonicalName;
 function changeCity(value){
  const normalize=city=>city.trim().toLocaleLowerCase();
@@ -45,6 +50,7 @@ function changeCity(value){
 function cancel(){++version;busy.value=false;candidates.value=[];}
 async function begin(form,intent='generate'){stopShared();cloudTripId.value=null;
  if(busy.value)return;
+ itinerarySuggestion.value=null;
  restored.value=null;resultKey.value++;action=intent;updateDraft(form);settings.value=form;selectedCity.value=form.selectedCity;must.value=form.mustPlaces||[];busy.value=true;error.value='';
  const token=++version;
  try{
@@ -70,12 +76,18 @@ async function choose(city,token=version){
    if(hits.length===1&&!must.value.some(p=>p.id===hits[0].id))must.value.push(hits[0]);else if(hits.length!==1)pending.value.push(name);
   }
   settings.value={...settings.value,weather,currency:'CNY',origin:settings.value.hotel||{latitude:city.latitude,longitude:city.longitude},mustIds:must.value.map(p=>p.id),mustPlaces:must.value};
+  if(action!=='map'){
+   const suggestion=await requestItinerarySuggestion(places.value,settings.value);
+   if(token!==version)return;
+   itinerarySuggestion.value=suggestion;
+  }
   page.value=action==='map'?'must':'result';window.scrollTo(0,0);
   data.supplement?.then(extra=>{if(token===version&&destination.value.id===city.id&&extra.length)places.value=[...new Map([...places.value,...extra].map(p=>[p.id,p])).values()];});
  }catch(e){if(token===version)error.value=searchErrorKey(e);}
  finally{if(token===version)busy.value=false;}
 }
 function syncMust(){settings.value={...settings.value,mustPlaces:must.value,mustIds:must.value.map(p=>p.id)};updateDraft({...tripDraft,mustPlaces:must.value});}
+function previewMust(raw){const p=normalizePlace(raw,destination.value);if(!places.value.some(v=>v.id===p.id))places.value.push(p);active.value=p.id;}
 function addMust(raw){const p=normalizePlace(raw,destination.value);if(!places.value.some(v=>v.id===p.id))places.value.push(p);if(!must.value.some(v=>v.id===p.id))must.value.push(p);active.value=p.id;syncMust();}
 function toggleMust(p){if(must.value.some(v=>v.id===p.id))must.value=must.value.filter(v=>v.id!==p.id);else addMust(p);syncMust();}
 function mapPick(point){const found=places.value.filter(p=>haversineDistance(p,point)<.25).sort((a,b)=>haversineDistance(a,point)-haversineDistance(b,point));if(found.length){active.value=found[0].id;document.getElementById('must-'+found[0].id)?.scrollIntoView({behavior:'smooth',block:'center'});}pickNotice.value=!found.length;}
@@ -98,15 +110,16 @@ watch(cloudUser,(next,previous)=>{if(next?.id!==previous?.id&&cloudTripId.value)
 let navigating=false;
 window.history.replaceState({...window.history.state,pathlyPage:'home'},'');
 watch(page,value=>{if(!navigating)window.history.pushState({...window.history.state,pathlyPage:value},'');},{flush:'sync'});
-function browserNavigate(event){cancel();navigating=true;const target=event.state?.pathlyPage||'home';if(target==='must'&&destination.value&&places.value.length)page.value='must';else if(target==='result'&&latestSnapshot.value)openSnapshot(latestSnapshot.value);else page.value=['history','favorites'].includes(target)?target:'home';navigating=false;}
+function browserNavigate(event){cancel();navigating=true;const target=event.state?.pathlyPage||'home';if(target==='must'&&destination.value&&places.value.length)page.value='must';else if(target==='result'&&latestSnapshot.value)openSnapshot(latestSnapshot.value);else page.value=['history','favorites','account'].includes(target)?target:'home';navigating=false;}
 window.addEventListener('popstate',browserNavigate);onBeforeUnmount(()=>window.removeEventListener('popstate',browserNavigate));
 </script>
-<template><header class="site-header" @animationend="headerEntered=true" @focusin="headerEntered=true" :class="{'home-header':page==='home','nav-ready':headerEntered}"><div class="header-brand"><BrandLogo/><span>{{t('subtitle')}}</span></div><nav v-if="page==='home'" class="home-nav" :aria-label="language==='zh'?'首页导航':'Home navigation'"><a href="#travel-interests">{{language==='zh'?'寻找灵感':'Inspiration'}}</a><a href="#travel-destinations">{{language==='zh'?'探索目的地':'Destinations'}}</a><a href="#trip-planner">{{language==='zh'?'规划旅程':'Plan a journey'}} ↗</a></nav><div class="header-controls"><button v-if="page!=='home'||tripDraft.selectedCity" class="text-button" @click="exitTrip">{{language==='zh'?'退出旅行，返回首页':'Exit trip · Home'}}</button><button class="text-button" @click="startNew">{{language==='zh'?'新建计划':'New trip'}}</button><button class="text-button" @click="openLibrary('history')">{{language==='zh'?'历史记录':'History'}}</button><button class="text-button" @click="openLibrary('favorites')">{{language==='zh'?'收藏夹':'Favorites'}}</button><CloudAccount @open="loadCloudTrip"/><LanguageSelector/><ThemeSelector/></div></header>
+<template><header class="site-header" @animationend="headerEntered=true" @focusin="headerEntered=true" :class="{'home-header':page==='home','nav-ready':headerEntered}"><div class="header-brand"><BrandLogo/><span>{{t('subtitle')}}</span></div><nav v-if="page==='home'" class="home-nav" :aria-label="language==='zh'?'首页导航':'Home navigation'"><a href="#travel-interests">{{language==='zh'?'寻找灵感':'Inspiration'}}</a><a href="#travel-destinations">{{language==='zh'?'探索目的地':'Destinations'}}</a><a href="#trip-planner">{{language==='zh'?'规划旅程':'Plan a journey'}} ↗</a></nav><div class="header-controls"><button v-if="page!=='home'||tripDraft.selectedCity" class="text-button" @click="exitTrip">{{language==='zh'?'退出旅行，返回首页':'Exit trip · Home'}}</button><button class="text-button" @click="startNew">{{language==='zh'?'新建计划':'New trip'}}</button><button v-if="!cloudUser" class="text-button" @click="openAccount">个人中心</button><CloudAccount ref="accountControl" @account="openAccount" @open="loadCloudTrip"/><LanguageSelector/><ThemeSelector/></div></header>
 <p v-if="cloudError" class="data-notice" role="alert">{{cloudError}}</p>
+<AccountView v-if="page==='account'" @back="leaveLibrary" @new="startNew" @open="openSnapshot" @cloud="loadCloudTrip" @add="addFavorite" @login="accountControl.show()"/>
 <HomeView v-if="page==='home'" :initial="settings" :selected-city="selectedCity" :busy="busy" :search-error="error" @generate="begin($event)" @open-map="begin($event,'map')" @cancel="cancel" @update:selected-city="changeCity"/>
 <div v-if="candidates.length" class="destination-overlay" role="dialog" aria-modal="true" :aria-label="t('planner.chooseCity')"><section><h2>{{t('planner.chooseCity')}}</h2><p>{{t('planner.chooseHint')}}</p><button class="outline city-option" v-for="city in candidates" :key="city.id" @click="choose(city)">{{destinationName(city)}} · {{city.country}} · {{city.region}}</button><button class="text-button" @click="cancel">{{t('planner.close')}}</button></section></div>
-<main v-if="page==='must'" class="must-page"><div class="must-heading"><div><h1>{{t('planner.pickTitle')}}</h1><p>{{t('planner.pickHint')}}</p></div><button class="primary" @click="back">{{t('planner.done')}}</button></div><p v-if="limited" class="data-notice">{{t('planner.snapshot')}}</p><p v-if="places.some(p=>p.source==='openstreetmap')"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL</a></p><div class="must-layout"><UnifiedTripMap :destination="destination" :places="places" :active="active" selecting @select="active=$event" @add="addMust" @pick="mapPick"/><section><p v-if="pickNotice">{{t('planner.noNearby')}}</p><h2>{{t('planner.candidate')}}</h2><article v-for="place in places" :key="place.id" :id="'must-'+place.id" :class="{selected:active===place.id}"><strong>{{place.name}}</strong><p>{{place.address}}</p><small v-if="place.isOutskirts">{{t('planner.outskirts')}}</small><button class="outline" @click="toggleMust(place)">{{t(must.some(p=>p.id===place.id)?'planner.mustAdded':'planner.add')}}</button></article></section></div></main>
-<LibraryView v-if="['history','favorites'].includes(page)" :key="page" :kind="page" @back="leaveLibrary" @open="openSnapshot" @add="addFavorite"/><TripResultView :shared-trip="Boolean(cloudTripId)" :read-only="Boolean(cloudTripId)&&!['owner','editor'].includes(shared.role)" @edited="markSharedEdited" @share="shareTrip" @fork="forkShared" :key="resultKey" :restored="restored" @snapshot="receiveSnapshot" v-if="page==='result'" :settings="settings" :destination="destination" :places="places" :limited="limited" :pending="pending" :data-warnings="dataWarnings" @back="back"/>
+<main v-if="page==='must'" class="must-page"><div class="must-heading"><div><h1>{{t('planner.pickTitle')}}</h1><p>{{t('planner.pickHint')}}</p></div><button class="primary" @click="back">{{t('planner.done')}}</button></div><p v-if="limited" class="data-notice">{{t('planner.snapshot')}}</p><p v-if="places.some(p=>p.source==='openstreetmap')"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL</a></p><div class="must-layout"><UnifiedTripMap :destination="destination" :places="places" :active="active" selecting @select="active=$event" @add="addMust" @pick="mapPick"/><section><PlaceSearchPanel v-if="destination.countryCode==='CN'" :city="destination.displayName" :city-code="destination.adcode" :enabled="!busy" :selected-places="must" :wishlist="settings.wishlist" @view="previewMust" @add="addMust"/><p v-if="pickNotice">{{t('planner.noNearby')}}</p><h2>{{t('planner.candidate')}}</h2><article v-for="place in places" :key="place.id" :id="'must-'+place.id" :class="{selected:active===place.id}"><strong>{{place.name}}</strong><p>{{place.address}}</p><small v-if="place.isOutskirts">{{t('planner.outskirts')}}</small><button class="outline" @click="toggleMust(place)">{{t(must.some(p=>p.id===place.id)?'planner.mustAdded':'planner.add')}}</button></article></section></div></main>
+<LibraryView v-if="['history','favorites'].includes(page)" :key="page" :kind="page" @back="leaveLibrary" @open="openSnapshot" @add="addFavorite"/><TripResultView :itinerary-suggestion="itinerarySuggestion" :shared-trip="Boolean(cloudTripId)" :read-only="Boolean(cloudTripId)&&!['owner','editor'].includes(shared.role)" @edited="markSharedEdited" @share="shareTrip" @fork="forkShared" :key="resultKey" :restored="restored" @snapshot="receiveSnapshot" v-if="page==='result'" :settings="settings" :destination="destination" :places="places" :limited="limited" :pending="pending" :data-warnings="dataWarnings" @back="back"/>
 <footer class="site-footer"><span>© {{new Date().getFullYear()}} Pathly</span><span>{{t('saved')}}</span></footer></template>
 <style>.destination-overlay{position:fixed;inset:0;z-index:2000;background:#0005;display:grid;place-items:center;padding:20px}.destination-overlay>section{background:var(--surface);padding:24px;border-radius:18px;max-width:650px;max-height:85vh;overflow:auto}.city-option{display:block;width:100%;text-align:left;margin:8px 0}.must-page{max-width:1400px;margin:auto;padding:30px 3%}.must-heading{display:flex;justify-content:space-between;align-items:center;gap:20px}.must-layout{display:grid;grid-template-columns:1fr 1fr;gap:24px}.must-layout article{padding:16px;border:1px solid var(--border);border-radius:12px;margin-bottom:12px}.must-layout article.selected{border-color:var(--primary);background:var(--primary-soft)}.must-layout p{color:var(--text-secondary);font-size:13px}.data-notice{font-size:13px;color:var(--text-secondary);line-height:1.7}@media(max-width:760px){.must-layout{grid-template-columns:1fr}.must-heading{flex-direction:column;align-items:start}}</style>
 

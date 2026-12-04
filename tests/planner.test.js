@@ -4,6 +4,66 @@ import {normalizePlace} from '../src/planner/place.js';
 import {generateItineraries,scheduleDay,preferenceScore} from '../src/planner/planner.js';
 const settings={date:'2026-10-01',days:3,start:'09:00',end:'20:00',budget:500,interests:['CULTURE','FOOD'],walking:'medium',party:'solo',mustIds:[]};
 const candidates=Array.from({length:24},(_,i)=>normalizePlace({id:'p'+i,name:(i%4===0?'Museum':i%4===1?'Shopping Mall':i%4===2?'Park':'Restaurant')+' '+i,source:'test',latitude:48.85+(i%6)*.001,longitude:2.35+Math.floor(i/6)*.002,categories:[]}));
+test('Beijing provider aliases stay one stop across model, fallback, locked replan and export',async()=>{
+ const {samePlace}=await import('../src/planner/identity.js');
+ const {itineraryExport}=await import('../src/services/itineraryExport.js');
+ const row=(sourceId,name,latitude,longitude)=>({...candidates[0],source:'amap',sourceId,
+  id:'amap-'+sourceId,name,latitude,longitude,address:'科荟路33号',category:'NATURE',visit:{type:'park',range:[45,60,90]}});
+ const park=row('B000A875MC','奥林匹克森林公园',40.018635,116.392159);
+ const south=row('B000A8XDCI','奥林匹克森林公园南园',40.016194,116.391365);
+ const north=row('B000A8XM58','奥林匹克森林公园北园',40.027647,116.393173);
+ const center=row('B000A87QJV','奥林匹克公园中心区',40.000039,116.392451);
+ const config={...settings,days:2,pace:'balanced',mustIds:[south.id,center.id]};
+ const pool=[park,south,north,center];
+ assert.ok(samePlace(park,south)&&samePlace(south,north));
+ assert.ok(!samePlace(park,center));
+ const stops=plan=>plan.days.flatMap(day=>day.events.filter(e=>e.kind==='ACTIVITY'));
+ const baseline=generateItineraries(pool,config)[1];
+ const model=generateItineraries(pool,config,[[center.id],[park.id]])[1];
+ assert.deepEqual(model.days.map(d=>d.items.map(i=>i.place.id)),[[center.id],[south.id]]);
+ assert.deepEqual(generateItineraries(pool,config,[[park.id],[north.id,center.id]])[1],baseline);
+ const lockedDay=model.days[1],locked=stops(model).find(e=>e.id===south.id);
+ const regenerated=generateItineraries(pool,{...config,preservedDays:{[lockedDay.date]:lockedDay},
+  lockedSlots:{[locked.id]:{date:lockedDay.date,start:locked.start,end:locked.end}}})[1];
+ for(const plan of [baseline,model,regenerated]){
+  assert.equal(stops(plan).filter(e=>samePlace(e.place,park)).length,1);
+  assert.equal(stops(plan).filter(e=>e.id===center.id).length,1);
+  assert.deepEqual(plan.unplacedMust,[]);
+  const file=itineraryExport('gpx',{plan,title:'北京',nameOf:e=>e.place?.name||e.kind});
+  assert.equal((file.content.match(/奥林匹克森林公园/g)||[]).length,1);
+ }
+ assert.equal(stops(regenerated).find(e=>e.id===locked.id).start,locked.start);
+});
+test('meal duration follows the scheduled role and group, not the venue name',()=>{
+ const hotel={...candidates[0],id:'hotel',name:'北京饭店',category:'HOTEL'};
+ const restaurant={...hotel,id:'dining',category:'FOOD'};
+ const config={...settings,hotel,assignedMeals:{LUNCH:restaurant}};
+ for(const [party,people,pace,expected] of [['solo',1,'balanced',60],['solo',1,'relaxed',75],['seniors',2,'relaxed',90],['friends',6,'balanced',90]]){
+  const day=scheduleDay([],{...config,party,people},pace);
+  assert.equal(day.events.find(e=>e.slot==='LUNCH').duration,expected);
+  assert.ok(day.events.filter(e=>e.kind==='HOTEL').every(e=>e.duration===0));
+  assert.deepEqual(day.conflicts,[]);
+ }
+ const cafe=scheduleDay([],{...config,assignedMeals:{LUNCH:{...restaurant,category:'CAFE'}}},'balanced');
+ assert.equal(cafe.events.find(e=>e.slot==='LUNCH').duration,30);
+});
+test('mock itinerary suggestion is scheduled and invalid suggestions fall back',async()=>{
+ const {requestItinerarySuggestion}=await import('../src/services/itinerarySuggestion.js');
+ const config={...settings,days:2,pace:'balanced',mustIds:['p0']};
+ const ids=[['p0','p4'],['p8','p12']];
+ const proposed=await requestItinerarySuggestion(candidates,config,async (url,options)=>{
+  assert.equal(url,'/api/itinerary/suggest');
+  assert.deepEqual(JSON.parse(options.body).preferences.mustIds,['p0']);
+  return {ok:true,json:async()=>({days:ids})};
+ });
+ const planned=generateItineraries(candidates,config,proposed)[1];
+ assert.deepEqual(planned.days.map(d=>d.items.map(i=>i.place.id)),ids);
+ const baseline=generateItineraries(candidates,config);
+ for(const invalid of [null,[['missing'],['p12']],[['p0'],['p0']],[['p4'],['p12']]]){
+  assert.deepEqual(generateItineraries(candidates,config,invalid),baseline);
+ }
+ assert.equal(await requestItinerarySuggestion(candidates,config,async()=>{throw Error('timeout');}),null);
+});
 test('three paces have bounded main activities, meals, rest, distinct composition and no repeats',()=>{
  const variants=generateItineraries(candidates,settings);
  for(const [index,plan] of variants.entries()){

@@ -17,7 +17,7 @@ export function weatherCoordinates(destination){
  return {latitude:+latitude.toFixed(4),longitude:+longitude.toFixed(4)};
 }
 export async function getWeather(destination){
- const point=weatherCoordinates(destination),key='hourly-v1:'+JSON.stringify(point),saved=cache.get(key);
+ const point=weatherCoordinates(destination),key='daily-v2:'+JSON.stringify(point),saved=cache.get(key);
  if(saved&&Date.now()-saved.fetchedAt*1000<600000)return saved;
  if(!pending.has(key)){
   const task=fetch('/api/weather?'+new URLSearchParams(point),{signal:AbortSignal.timeout(11000)}).then(async r=>{

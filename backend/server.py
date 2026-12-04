@@ -17,7 +17,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        if urlparse(self.path).path not in ('/api/assistant/step','/api/assistant/plan'):
+        path=urlparse(self.path).path
+        if path not in ('/api/assistant/step','/api/assistant/plan','/api/itinerary/suggest'):
             self.send_error(404);return
         origin=self.headers.get('Origin')
         if origin and urlparse(origin).netloc != self.headers.get('Host'):
@@ -25,14 +26,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             size=int(self.headers.get('Content-Length','0'))
             if not 0<size<=(2500000 if urlparse(self.path).path=='/api/assistant/plan' else 200000):raise ApiError('INVALID_BODY_SIZE',413)
-            from assistant_agent import next_action
             payload=json.loads(self.rfile.read(size))
-            if urlparse(self.path).path=='/api/assistant/plan':
+            if path=='/api/itinerary/suggest':
+                from deepseek_itinerary import suggest_itinerary
+                data=suggest_itinerary(payload)
+            elif path=='/api/assistant/plan':
                 from assistant_runtime import run_plan
                 from shared_access import require_shared_editor
                 require_shared_editor(payload,self.headers.get('Authorization'))
                 data=run_plan(payload)
-            else:data=next_action(payload)
+            else:
+                from assistant_agent import next_action
+                data=next_action(payload)
             status=200
         except ApiError as error:status,data=error.status,{'error':str(error)}
         except (ValueError,TypeError):status,data=400,{'error':'INVALID_JSON'}
@@ -143,5 +148,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
 if __name__ == '__main__':
-    print('Pathly backend: http://127.0.0.1:8787', flush=True)
-    ThreadingHTTPServer(('127.0.0.1', 8787), Handler).serve_forever()
+    import os
+    port = int(os.environ.get('PATHLY_API_PORT', '8787'))
+    print(f'Pathly backend: http://127.0.0.1:{port}', flush=True)
+    ThreadingHTTPServer(('127.0.0.1', port), Handler).serve_forever()

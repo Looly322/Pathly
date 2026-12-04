@@ -1,20 +1,65 @@
 <script setup>
-import {editMessage} from '../planner/editMessages.js';
-import {ref} from 'vue';
-import {compareDay} from '../planner/optimizationComparison.js';
+import {ref,watch} from 'vue';
+import {compareTrip} from '../planner/tripComparison.js';
 import {fingerprint} from '../assistant/session.js';
-const props=defineProps({plan:Object,settings:Object,dayIndex:Number});const emit=defineEmits(['apply']);
+import {editMessage} from '../planner/editMessages.js';
+const props=defineProps({plan:Object,settings:Object});
+const emit=defineEmits(['apply']);
 const result=ref(null),base=ref(''),error=ref('');
-function compute(){error.value='';base.value=fingerprint(props.plan,props.settings);result.value=compareDay(props.plan.days[props.dayIndex],props.settings,props.plan.id);}
-function diagram(key){
- const items=result.value.schedule.items.map(i=>i.place),xs=items.map(p=>p.longitude),ys=items.map(p=>p.latitude);
- const minX=Math.min(...xs),minY=Math.min(...ys),dx=Math.max(...xs)-minX||.01,dy=Math.max(...ys)-minY||.01;
- return result.value[key].ids.map((id,index)=>{const p=items.find(p=>p.id===id);return {x:25+(p.longitude-minX)/dx*250,y:150-(p.latitude-minY)/dy*125,name:p.name,index};});
+const labels={locked:'锁定日期或预约',count:'每日景点数量',load:'步行、疲劳或最忙一天的负荷',duplicate:'当前行程有重复地点',searchLimit:'已达搜索上限',constraints:'时间或行程约束',missingMust:'必去地点'};
+watch(()=>[props.plan,props.settings],()=>{result.value=null;error.value='';});
+function compute(){
+ error.value='';
+ base.value=fingerprint(props.plan,props.settings);
+ const comparison=compareTrip(props.plan,props.settings);
+ result.value={...comparison,rows:[{plan:props.plan,metrics:comparison.baseline,moved:[]},...comparison.alternatives]};
 }
-function apply(){if(base.value!==fingerprint(props.plan,props.settings)){error.value='原行程已变化，请重新计算。';return;}
- const plan=JSON.parse(JSON.stringify(props.plan));const index=plan.days.findIndex(d=>d.date===result.value.date);
- plan.days[index]={...plan.days[index],...result.value.schedule,userEdited:true,transportReviewed:false};
- emit('apply',{plan,settings:JSON.parse(JSON.stringify(props.settings)),base:base.value});result.value=null;
+function apply(candidate){
+ if(base.value!==fingerprint(props.plan,props.settings)){error.value='行程已变化，请重新比较。';return;}
+ emit('apply',{plan:candidate.plan,settings:props.settings,base:base.value});
+ result.value=null;
 }
+function reason(candidate){
+ const savings=result.value.baseline.minutes-candidate.metrics.minutes;
+ const load=result.value.baseline.busiest.minutes-candidate.metrics.busiest.minutes;
+ const travel=savings>0?`预计少花 ${savings} 分钟在路上`:savings<0?`预计多花 ${-savings} 分钟在路上`:'总交通耗时持平';
+ const busiest=load>0?`最忙一天少安排 ${load} 分钟`:'最忙一天的负荷持平';
+ const first=candidate.moved[0];
+ const grouped=candidate.moved.filter(move=>move.to===first.to).map(move=>move.name);
+ return `${grouped.join('、')}调至第 ${dayNumber(first.to)} 天。${travel}，${busiest}。`;
+}
+function dayNumber(date){return props.plan.days.findIndex(day=>day.date===date)+1;}
 </script>
-<template><section class="workbench-panel" aria-label="路线优化对比"><header><div><span class="section-kicker">ROUTE LAB</span><h2>同样的景点，怎样走更合适？</h2></div><button class="outline" @click="compute">计算当前日期对比</button></header><p class="estimate-note">固定景点、停留时间、酒店、餐饮和交通数据，比较原顺序、最近邻 + 2-opt、约束搜索。未知路段仍是估算，不保证每次都有改善。</p><div v-if="result"><p>{{result.date}} · {{result.evaluations}} 次排程校验 · {{result.elapsedMs.toFixed(2)}} ms{{result.exhausted?' · 已达搜索上限':''}}</p><div class="comparison-scroll"><table><thead><tr><th>方案</th><th>交通距离</th><th>交通耗时</th><th>时间冲突事件</th><th>约束冲突类型</th><th>估算路段</th></tr></thead><tbody><tr v-for="[key,label] in [['before','原顺序'],['heuristic','最近邻 + 2-opt'],['after','有界约束搜索']]" :key="key"><th>{{label}}</th><td>{{result[key].km.toFixed(2)}} km</td><td>{{result[key].minutes}} 分钟</td><td>{{result[key].timeConflicts}}</td><td>{{result[key].conflicts.length}} {{result[key].conflicts.map(editMessage).join(' / ')}}</td><td>{{result[key].estimatedLegs}}</td></tr></tbody></table></div><div class="preview-columns"><div v-for="[key,label] in [['before','优化前'],['after','优化后']]" :key="key"><h3>{{label}}</h3><svg v-if="result[key].ids.length" viewBox="0 0 310 185" role="img" :aria-label="label+'路线顺序示意，不是导航'"><polyline :points="diagram(key).map(p=>p.x+','+p.y).join(' ')" fill="none" stroke="#6d8958" stroke-width="3"/><g v-for="p in diagram(key)" :key="p.index"><title>{{p.name}}</title><circle :cx="p.x" :cy="p.y" r="12" fill="#31583f"/><text :x="p.x" :y="p.y+4" text-anchor="middle" fill="white" font-size="12">{{p.index+1}}</text></g></svg><small>相同坐标范围 · 直线顺序示意</small><p>{{result[key].order.join(' → ')||'暂无景点'}}</p></div></div><p v-if="!result.applicable" class="workbench-error">没有找到可行方案，不能应用。</p><button class="primary" :disabled="!result.applicable" @click="apply">确认采用优化顺序</button></div><p v-if="error" role="alert">{{error}}</p></section></template>
+
+<template>
+ <section class="workbench-panel" aria-label="整趟行程对比">
+  <header><h2>整趟行程怎么分天更合理？</h2><button class="outline" @click="compute">比较整趟行程</button></header>
+  <div v-if="result">
+   <p v-if="!result.alternatives.length">未找到可行的跨天备选方案。{{result.reasons.length?'影响调整的条件：'+result.reasons.map(code=>labels[code]||editMessage(code)).join('、')+'。':'当前景点和天数下没有可交换的安排。'}}</p>
+   <div class="preview-columns">
+    <section v-for="(candidate,index) in result.rows" :key="index">
+     <h3>{{index?'备选 '+index:'当前方案'}}</h3>
+     <div v-for="(day,dayIndex) in candidate.plan.days" :key="day.date">
+      <h4>第 {{dayIndex+1}} 天 · {{day.date}}</h4>
+      <ol>
+       <li v-for="item in day.items" :key="item.place.id" :class="{'moved-stop':candidate.moved.some(move=>move.id===item.place.id)}">
+        {{item.place.name}}
+        <strong v-if="candidate.moved.some(move=>move.id===item.place.id)">（原第 {{dayNumber(candidate.moved.find(move=>move.id===item.place.id).from)}} 天）</strong>
+       </li>
+      </ol>
+      <p>{{day.conflicts.length?'冲突：'+day.conflicts.map(editMessage).join('、'):'无时间或排程冲突'}}</p>
+     </div>
+     <p>全程交通 {{candidate.metrics.minutes}} 分钟 · 已查 {{candidate.metrics.measured}} 段 · 估算 {{candidate.metrics.estimated}} 段</p>
+     <p>最忙第 {{dayNumber(candidate.metrics.busiest.date)}} 天 · {{candidate.metrics.busiest.stops}} 个景点 · 游览、餐休与交通共 {{candidate.metrics.busiest.minutes}} 分钟</p>
+     <p v-if="index">{{reason(candidate)}}</p>
+     <button v-if="index" class="outline" @click="apply(candidate)">采用备选 {{index}}</button>
+    </section>
+   </div>
+  </div>
+  <p v-if="error" role="alert">{{error}}</p>
+ </section>
+</template>
+<style scoped>
+.moved-stop{color:#285a43;background:#e4eddf}
+.preview-columns section{min-width:0;overflow-wrap:anywhere}
+</style>
