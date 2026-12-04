@@ -22,7 +22,17 @@ export function compareDay(day,settings,pace){
   conflicts:[...new Set([...s.conflicts,...(!preservesLocks(day,s,local)?['locked']:[])])],
   estimatedLegs:s.events.filter(e=>e.travel?.minutes&&e.travel.estimated).length,
   order:s.items.map(i=>i.place.name),ids:s.items.map(i=>i.place.id)});
- return {date:day.date,before:metric(baseline),heuristic:metric(heuristic),after:metric(optimized.schedule),evaluations:optimized.evaluations,
-  elapsedMs:elapsed,exhausted:optimized.exhausted,schedule:optimized.schedule,
-  applicable:!optimized.schedule.conflicts.length&&preservesLocks(day,optimized.schedule,local)};
+ const before=metric(baseline);
+ const options=[optimized.schedule,heuristic].map(schedule=>({schedule,metrics:metric(schedule)}))
+  .filter(({metrics})=>JSON.stringify(metrics.ids)!==JSON.stringify(before.ids)&&!metrics.conflicts.length&&!metrics.timeConflicts);
+ const gains=after=>[+(before.km-after.km).toFixed(2),before.minutes-after.minutes,
+  before.timeConflicts-after.timeConflicts,before.conflicts.length-after.conflicts.length];
+ const best=options.find(({metrics})=>gains(metrics).every(gain=>gain>=0)&&gains(metrics).some(gain=>gain>0));
+ const chosen=best||options[0];
+ const savings=best?gains(best.metrics).map((gain,i)=>gain>0?[
+  `节省 ${gain} km`,`节省 ${gain} 分钟`,`减少 ${gain} 个时间冲突`,`减少 ${gain} 类约束冲突`
+ ][i]:null).filter(Boolean):[];
+ return {date:day.date,before,heuristic:metric(heuristic),after:chosen?.metrics||before,evaluations:optimized.evaluations,
+  elapsedMs:elapsed,exhausted:optimized.exhausted,schedule:chosen?.schedule||baseline,
+  outcome:best?'better':chosen?'alternative':'same',savings,applicable:Boolean(chosen)};
 }

@@ -5,4 +5,6 @@
 @media(max-width:580px){.journey-cover{grid-template-columns:1fr}.journey-cover-copy{padding:0 0 20px}.journey-cover h1{font-size:38px;margin:18px 0}.journey-cover-copy .journey-introduction{margin:16px 0}.journey-cover :deep(.cover-frame){aspect-ratio:1.6}.journal-section-heading{align-items:start;flex-direction:column}.journal-section-heading h2{font-size:29px}.journal-weather{margin-bottom:38px}.journal-weather>summary>span:nth-child(2){flex-basis:100%;order:3}.trip-paces button{padding:14px 10px;font-size:14px}.trip-paces small{font-size:10px;line-height:1.7}.journal-places .event-body,.journal-places .trip-event:nth-of-type(even) .event-body{grid-template-columns:1fr;gap:12px}.journal-places :deep(.activity-image img),.journal-places :deep(.category-art){height:230px}.journey-stop :deep(.activity-image){width:70px}.journal-places .event-body h3{font-size:24px}.journal-places .event-controls{gap:6px}.trip-stats{gap:16px}.trip-stats>div{padding-left:8px}.travel-journal .trip-event.selected{padding:10px}}
 @media(prefers-reduced-motion:reduce){.travel-journal *{scroll-behavior:auto;transition:none!important}}
 
-.cover-title-line{display:block}
+.cover-title-line{display:block;font:inherit;font-language-override:inherit}
+.journey-cover-copy .destination-quote > *{display:block;overflow-wrap:anywhere}
+.journey-cover-copy .destination-quote a{color:inherit;text-underline-offset:3px}

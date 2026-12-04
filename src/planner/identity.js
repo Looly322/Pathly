@@ -1,8 +1,17 @@
 import {haversineDistance} from '../utils/geo.js';
 const clean=s=>String(s||'').toLowerCase().replace(/[\s·•（）()\-—]/g,'');
 export const namesOf=p=>[p.name,p.nameZh,p.nameEnglish,...(Array.isArray(p.aliases)?p.aliases:[])].filter(Boolean).flatMap(n=>[n,...String(n).split(/[()（）]/).filter(Boolean)]).map(clean);
+function olympicForest(p){
+ const known=['B000A875MC','B000A8XDCI','B000A8XM58'];
+ if(p.source==='amap'&&[p.sourceId,p.id?.replace(/^amap-/,'')].some(id=>known.includes(id)))return true;
+ return Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)
+  &&haversineDistance(p,{latitude:40.018635,longitude:116.392159})<2
+  &&namesOf(p).some(n=>/^(?:北京)?奥林匹克森林公园(?:[南北](?:园区|园|区))?(?:[东西南北正]门(?:入口)?)?$/.test(n)||/^beijingolympicforestpark$|^olympicforestpark$/.test(n));
+}
 export function samePlace(a,b){
  if((a.id&&a.id===b.id)||(a.wikidata&&a.wikidata===b.wikidata))return true;
+ if((a.duplicateIds||[]).includes(b.id)||(b.duplicateIds||[]).includes(a.id))return true;
+ if(olympicForest(a)&&olympicForest(b))return true;
  if(![a.latitude,a.longitude,b.latitude,b.longitude].every(Number.isFinite))return false;
  // Reviewed whole-site aliases can have different entrance/resort POI IDs.
  if(a.visit?.profileId&&a.visit.profileId===b.visit?.profileId&&haversineDistance(a,b)<2)return true;
@@ -22,7 +31,7 @@ export function dedupePlaces(places,preferred=[]){
  const result=[];
  for(const p of [...places].sort((a,b)=>Number(preferred.includes(b.id))-Number(preferred.includes(a.id))||Number(/[东西南北](?:园区|片区|区域|区|园)$/.test(a.name))-Number(/[东西南北](?:园区|片区|区域|区|园)$/.test(b.name)))){
   const found=result.find(q=>samePlace(p,q));if(!found)result.push({...p,duplicateIds:[p.id,...(p.duplicateIds||[])]});
-  else{found.duplicateIds.push(p.id,...(p.duplicateIds||[]));found.aliases=[...(found.aliases||[]),p.name];}
+  else{found.duplicateIds=[...new Set([...found.duplicateIds,p.id,...(p.duplicateIds||[])])];found.aliases=[...new Set([...(found.aliases||[]),p.name,...(p.aliases||[])])];}
  }
  return result;
 }

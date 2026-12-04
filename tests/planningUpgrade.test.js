@@ -39,9 +39,9 @@ test('transport stations, motorway exits and hotels are not automatic sightseein
  for(const [name,type] of [['寒山寺南','交通设施服务;公交车站'],['寒山寺出口(西环快速路南向)','道路附属设施;高速出口'],['酒店','住宿服务']])assert.equal(p(name,name,39,116,type).planningEligible,false);
  assert.equal(p('gate','午门',39.914,116.397,'风景名胜').planningEligible,true);
 });
-test('nearby real restaurant fits a 45-minute remaining lunch window',()=>{
+test('a seated lunch is moved earlier instead of being shortened',()=>{
  const a=p('a','历史建筑'),food=p('f','餐厅',39.9171,116.397,'餐厅');const s={...settings,start:'11:15',end:'16:00'};
- const d=scheduleDay([{place:a,duration:75}],s,'balanced',[food]);const lunch=d.events.find(e=>e.slot==='LUNCH');assert.equal(lunch.place?.id,'f');assert.ok(lunch.duration>=30&&lunch.duration<=45);assert.ok(lunch.end<=810);
+ const d=scheduleDay([{place:a,duration:75}],{...s,assignedMeals:{LUNCH:food}},'balanced');const lunch=d.events.find(e=>e.slot==='LUNCH');assert.equal(lunch.place?.id,'f');assert.equal(lunch.duration,60);assert.ok(lunch.end<=810);assert.deepEqual(d.conflicts,[]);
 });
 test('official dated closures survive normalization and block even must-visit scheduling',()=>{
  const site=normalizePlace({id:'closed',name:'Centre Pompidou',wikidata:'Q178065',latitude:48.86,longitude:2.3523,source:'opentripmap',category:'CULTURE',subcategories:['CULTURE'],countryCode:'FR'});

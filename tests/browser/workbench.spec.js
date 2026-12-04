@@ -15,7 +15,7 @@ test('unconfigured assistant cannot request a model; comparison remains availabl
  await page.goto('/tests/fixtures/workbench.html');await page.locator('.assistant-journal summary').click();
  await expect(page.getByRole('button',{name:'看看修改建议',exact:true})).toHaveCount(0);
  await expect(page.getByRole('link',{name:'前往行程编辑'})).toBeVisible();
- await page.getByRole('button',{name:'计算当前日期对比',exact:true}).click();await expect(page.getByRole('table')).toBeVisible();
+ await page.getByRole('button',{name:'比较整趟行程',exact:true}).click();await expect(page.getByRole('heading',{name:'当前方案'})).toBeVisible();
 });
 test('explicit component test response waits for confirmation',async({page})=>{
  await scriptedPreview(page);const before=await page.getByTestId('formal').innerText();
