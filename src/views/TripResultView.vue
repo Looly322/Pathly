@@ -1,6 +1,7 @@
 <script setup>
 import SharedTripBar from '../components/SharedTripBar.vue';
 import {isConfigured as cloudConfigured} from '../vendor/cairn/client.js';
+import {translatePlaces,translatedNames} from '../services/placeTranslation.js';
 import {requestItinerarySuggestion,itineraryDiagnostic} from '../services/itinerarySuggestion.js';
 import OptimizationCompare from '../components/OptimizationCompare.vue';
 import ItineraryPlaceChooser from '../components/ItineraryPlaceChooser.vue';
@@ -52,6 +53,10 @@ function orderOf(event){return mapPlaces.value.find(p=>p.id===event.place?.id)?.
 
 watch(pace,(next,previous)=>{if(!Object.keys(settings.value.lockedSlots||{}).length)return;const original=variants.value.find(p=>p.id===previous);const preservedDays=Object.fromEntries(original.days.filter(d=>d.events.some(e=>Boolean(settings.value.lockedSlots?.[e.id]))).map(d=>[d.date,d]));const rebuilt=generateItineraries(eligible.value,{...settings.value,preservedDays}).find(p=>p.id===next);variants.value=variants.value.map(p=>p.id===next?rebuilt:p);});
 const current=computed(()=>variants.value.find(p=>p.id===pace.value));
+watch(()=>[language.value,current.value],()=>{
+ const places=current.value?.days.flatMap(day=>day.events.filter(event=>event.place).map(event=>event.place))||[];
+ void translatePlaces(places,props.destination);
+},{immediate:true});
 const day=computed(()=>current.value.days[dayIndex.value]);
 const quality=computed(()=>evaluatePlan(current.value,settings.value));
 const weatherState=ref({status:settings.value.weather?'ready':'loading',data:settings.value.weather||null});
@@ -145,7 +150,7 @@ function reason(event){
  if(event.reason==='interest')return t('planner.interestReason',{interests:event.matches.map(i=>t('planner.interests.'+i)).join(' / ')});
  return t('planner.'+({foodMeal:'foodReason',meal:'mealReason',rest:'restReason',must:'mustReason',nearby:'nearbyReason'}[event.reason]));
 }
-function title(event){if(event.kind==='MEAL'&&!event.place)return language.value==='zh'?(event.slot==='LUNCH'?'午餐 · 待选择餐厅':'晚餐 · 待选择餐厅'):(event.slot==='LUNCH'?'Lunch · restaurant to choose':'Dinner · restaurant to choose');if(event.kind==='HOTEL')return (event.reason==='hotelDeparture'?(language.value==='zh'?'出发 · ':'Depart · '):(language.value==='zh'?'返回 · ':'Return · '))+event.place.name;const p=event.place&&present(event.place);return (p?(language.value==='zh'&&!p.nameZh&&p.translatedNameZh?p.translatedNameZh+'（机器参考译名）':placeName(p)):null)||t('planner.'+(event.kind==='REST'?'rest':event.slot==='LUNCH'?(settings.value.interests.includes('FOOD')?'foodLunch':'lunch'):(settings.value.interests.includes('FOOD')?'foodDinner':'dinner')));}
+function title(event){if(event.kind==='MEAL'&&!event.place)return language.value==='zh'?(event.slot==='LUNCH'?'午餐 · 待选择餐厅':'晚餐 · 待选择餐厅'):(event.slot==='LUNCH'?'Lunch · restaurant to choose':'Dinner · restaurant to choose');if(event.kind==='HOTEL')return (event.reason==='hotelDeparture'?(language.value==='zh'?'出发 · ':'Depart · '):(language.value==='zh'?'返回 · ':'Return · '))+event.place.name;const p=event.place&&present(event.place);return (p?(language.value==='zh'&&!p.nameZh&&!translatedNames.has(p.id)&&p.translatedNameZh?p.translatedNameZh+'（机器参考译名）':placeName(p)):null)||t('planner.'+(event.kind==='REST'?'rest':event.slot==='LUNCH'?(settings.value.interests.includes('FOOD')?'foodLunch':'lunch'):(settings.value.interests.includes('FOOD')?'foodDinner':'dinner')));}
 watch([pace,dayIndex],()=>{validationMessage.value='';editFeedback.value='';});
 function conflictText(schedule,subject=''){return `${day.value.date} ${subject}: `+schedule.conflicts.map(c=>c==='time'?`${language.value==='zh'?'超出每日结束时间':'Past daily end'} ${schedule.overflow||0} min (${schedule.events.filter(e=>e.end>Number(settings.value.end.slice(0,2))*60+Number(settings.value.end.slice(3))).map(e=>e.place?.name||title(e)).join(' / ')})`:c==='dedicatedDay'?(language.value==='zh'?'大型园区需独立游玩日，请移走其他城市景点':'Large park needs a dedicated day; move other attractions'):c==='parkMeal'?(language.value==='zh'?'外部餐厅与园区活动重叠；请换日期或改为游园结束后用餐，离园再入园规则需核实':'External meal overlaps the park visit. Move it to another day or after the visit; re-entry rules need checking'):c==='openingHours'?`${language.value==='zh'?'开放时间不符':'Outside opening hours'}: ${schedule.events.filter(e=>e.place&&(()=>{const slot=openingSlot(e.place,day.value.date,e.start,e.duration);return slot.status==='closed'||slot.start!==e.start;})()).map(e=>e.place.name).join(' / ')}`:t('planner.conflicts.'+c)).join(' / ')+(language.value==='zh'?'。请减少停留、调整顺序或修改旅行时间。':'. Shorten visits, reorder or change daily hours.');}
 function snapshot(){++transportVersion;transportLoading.value=false;emit('edited');validationMessage.value='';history.value.push(JSON.stringify({variants:variants.value,settings:settings.value}));notice.value='';}

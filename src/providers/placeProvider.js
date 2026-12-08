@@ -63,11 +63,40 @@ export const OpenTripMapPlaceProvider={
   return {places:places.filter(p=>validPlace(p)&&p.planningEligible!==false),supplement,warnings:data.warnings||[],limited:true};
  }
 };
-export function getPlaceProvider(destination){return destination.countryCode==='CN'?AmapPlaceProvider:OpenTripMapPlaceProvider;}
+const GeoapifyPlaceProvider={
+ async search({destination,interests=[]}){
+  const groups=interests.filter(interest=>['CULTURE','CITY_WALK'].includes(interest));
+  const results=await Promise.all((groups.length?groups:['CULTURE','CITY_WALK']).map(interest=>{
+   const {latitude,longitude,countryCode}=destination;
+   return apiJson('/api/geoapify/places?'+new URLSearchParams({latitude,longitude,countryCode,interest}),{timeout:15000});
+  }));
+  if(results.some(result=>result.source!=='geoapify'||!Array.isArray(result.places)))throw Error('API_INVALID_RESPONSE');
+  const places=new Map();
+  for(const {places:matches} of results)for(const raw of matches){
+   const place=normalizePlace(raw,destination);
+   if(!validPlace(place)||place.planningEligible===false)continue;
+   const existing=places.get(place.id);
+   if(existing)existing.subcategories=[...new Set([...existing.subcategories,...place.subcategories])];
+   else places.set(place.id,place);
+  }
+  return {source:'geoapify',places:[...places.values()],warnings:[],limited:true};
+ }
+};
+export function getPlaceProvider(destination){
+ if(destination.countryCode==='CN')return AmapPlaceProvider;
+ return import.meta.env?.VITE_OVERSEAS_POI_PROVIDER==='opentripmap'?OpenTripMapPlaceProvider:GeoapifyPlaceProvider;
+}
 export async function getCandidatePlaces(settings,destination){
- try{return await getPlaceProvider(destination).search({...settings,destination});}
+ try{
+  const result=await getPlaceProvider(destination).search({...settings,destination});
+  if(result.source==='geoapify'&&!result.places.length)throw Error('GEOAPIFY_EMPTY');
+  return result;
+ }
  catch(error){
   if(destination.countryCode==='CN')throw error;
+  if(getPlaceProvider(destination)===GeoapifyPlaceProvider){
+   try{const result=await OpenTripMapPlaceProvider.search({...settings,destination});if(result.places.length)return {...result,warnings:[...result.warnings,error.message]};}catch{}
+  }
   const fallback=await CurrentOverseasProvider.search({...settings,destination});
   if(!fallback.places.length)throw error;
   return {...fallback,warnings:[...(fallback.warnings||[]),error.message],fallbackSource:true};

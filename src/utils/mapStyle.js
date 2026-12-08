@@ -1,12 +1,18 @@
 // OpenFreeMap/OpenMapTiles 同时存在冒号和下划线形式的语言字段。
+import {translatedNames} from '../services/placeTranslation.js';
 export const WORLD_MAP_STYLE='https://tiles.openfreemap.org/styles/liberty';
+export function worldMapStyle(key){
+  return key?.trim()
+    ? 'https://api.maptiler.com/maps/streets-v4/style.json?'+new URLSearchParams({key:key.trim()})
+    : WORLD_MAP_STYLE;
+}
 export function mapNameExpression(language) {
   const keys=language==='zh'?['name:zh-Hans','name:zh','name_zh','name:zh-Hant']:language==='en'?['name:en','name_en']:[];
   // 空字符串也需要回退；每个地名只显示一种语言，避免原样式拼接多语言。
   return ['case',...[...keys,'name','name:latin'].flatMap(key=>[['!=',['coalesce',['get',key],''],''],['to-string',['get',key]]]),''];
 }
 export function mapPlaceName(place,language) {
-  return language==='zh'?(place.nameZh||place.nameLocal||place.name):language==='en'?(place.nameEnglish||place.nameEn||place.name):(place.nameLocal||place.name);
+  return language==='zh'?(place.nameZhHans||translatedNames.get(place.id)||place.nameZh||place.nameLocal||place.name):language==='en'?(place.nameEnglish||place.nameEn||place.name):(place.nameLocal||place.name);
 }
 export function applyWorldMapStyle(gl,language) {
   for(const item of gl.getStyle()?.layers||[]) {
