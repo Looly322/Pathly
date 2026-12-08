@@ -29,7 +29,7 @@ const cloudTripId=ref(null),cloudError=ref('');
 const restored=ref(null),latestSnapshot=ref(null),resultKey=ref(0),returnPage=ref('home');
 const dataWarnings=ref([]);
 let version=0,action='generate';
-const itinerarySuggestion=ref(null);
+const itinerarySuggestion=ref(null),itineraryTrace=ref(null);
 const destinationName=city=>language.value==='zh'?city.displayName:city.canonicalName;
 function changeCity(value){
  const normalize=city=>city.trim().toLocaleLowerCase();
@@ -50,7 +50,7 @@ function changeCity(value){
 function cancel(){++version;busy.value=false;candidates.value=[];}
 async function begin(form,intent='generate'){stopShared();cloudTripId.value=null;
  if(busy.value)return;
- itinerarySuggestion.value=null;
+ itinerarySuggestion.value=null;itineraryTrace.value=null;
  restored.value=null;resultKey.value++;action=intent;updateDraft(form);settings.value=form;selectedCity.value=form.selectedCity;must.value=form.mustPlaces||[];busy.value=true;error.value='';
  const token=++version;
  try{
@@ -77,9 +77,10 @@ async function choose(city,token=version){
   }
   settings.value={...settings.value,weather,currency:'CNY',origin:settings.value.hotel||{latitude:city.latitude,longitude:city.longitude},mustIds:must.value.map(p=>p.id),mustPlaces:must.value};
   if(action!=='map'){
-   const suggestion=await requestItinerarySuggestion(places.value,settings.value);
+   const trace='generate-'+crypto.randomUUID();
+   const suggestion=await requestItinerarySuggestion(places.value,settings.value,fetch,trace);
    if(token!==version)return;
-   itinerarySuggestion.value=suggestion;
+   itinerarySuggestion.value=suggestion;itineraryTrace.value=trace;
   }
   page.value=action==='map'?'must':'result';window.scrollTo(0,0);
   data.supplement?.then(extra=>{if(token===version&&destination.value.id===city.id&&extra.length)places.value=[...new Map([...places.value,...extra].map(p=>[p.id,p])).values()];});
@@ -119,7 +120,7 @@ window.addEventListener('popstate',browserNavigate);onBeforeUnmount(()=>window.r
 <HomeView v-if="page==='home'" :initial="settings" :selected-city="selectedCity" :busy="busy" :search-error="error" @generate="begin($event)" @open-map="begin($event,'map')" @cancel="cancel" @update:selected-city="changeCity"/>
 <div v-if="candidates.length" class="destination-overlay" role="dialog" aria-modal="true" :aria-label="t('planner.chooseCity')"><section><h2>{{t('planner.chooseCity')}}</h2><p>{{t('planner.chooseHint')}}</p><button class="outline city-option" v-for="city in candidates" :key="city.id" @click="choose(city)">{{destinationName(city)}} · {{city.country}} · {{city.region}}</button><button class="text-button" @click="cancel">{{t('planner.close')}}</button></section></div>
 <main v-if="page==='must'" class="must-page"><div class="must-heading"><div><h1>{{t('planner.pickTitle')}}</h1><p>{{t('planner.pickHint')}}</p></div><button class="primary" @click="back">{{t('planner.done')}}</button></div><p v-if="limited" class="data-notice">{{t('planner.snapshot')}}</p><p v-if="places.some(p=>p.source==='openstreetmap')"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL</a></p><div class="must-layout"><UnifiedTripMap :destination="destination" :places="places" :active="active" selecting @select="active=$event" @add="addMust" @pick="mapPick"/><section><PlaceSearchPanel v-if="destination.countryCode==='CN'" :city="destination.displayName" :city-code="destination.adcode" :enabled="!busy" :selected-places="must" :wishlist="settings.wishlist" @view="previewMust" @add="addMust"/><p v-if="pickNotice">{{t('planner.noNearby')}}</p><h2>{{t('planner.candidate')}}</h2><article v-for="place in places" :key="place.id" :id="'must-'+place.id" :class="{selected:active===place.id}"><strong>{{place.name}}</strong><p>{{place.address}}</p><small v-if="place.isOutskirts">{{t('planner.outskirts')}}</small><button class="outline" @click="toggleMust(place)">{{t(must.some(p=>p.id===place.id)?'planner.mustAdded':'planner.add')}}</button></article></section></div></main>
-<LibraryView v-if="['history','favorites'].includes(page)" :key="page" :kind="page" @back="leaveLibrary" @open="openSnapshot" @add="addFavorite"/><TripResultView :itinerary-suggestion="itinerarySuggestion" :shared-trip="Boolean(cloudTripId)" :read-only="Boolean(cloudTripId)&&!['owner','editor'].includes(shared.role)" @edited="markSharedEdited" @share="shareTrip" @fork="forkShared" :key="resultKey" :restored="restored" @snapshot="receiveSnapshot" v-if="page==='result'" :settings="settings" :destination="destination" :places="places" :limited="limited" :pending="pending" :data-warnings="dataWarnings" @back="back"/>
+<LibraryView v-if="['history','favorites'].includes(page)" :key="page" :kind="page" @back="leaveLibrary" @open="openSnapshot" @add="addFavorite"/><TripResultView :itinerary-trace="itineraryTrace" :itinerary-suggestion="itinerarySuggestion" :shared-trip="Boolean(cloudTripId)" :read-only="Boolean(cloudTripId)&&!['owner','editor'].includes(shared.role)" @edited="markSharedEdited" @share="shareTrip" @fork="forkShared" :key="resultKey" :restored="restored" @snapshot="receiveSnapshot" v-if="page==='result'" :settings="settings" :destination="destination" :places="places" :limited="limited" :pending="pending" :data-warnings="dataWarnings" @back="back"/>
 <footer class="site-footer"><span>© {{new Date().getFullYear()}} Pathly</span><span>{{t('saved')}}</span></footer></template>
 <style>.destination-overlay{position:fixed;inset:0;z-index:2000;background:#0005;display:grid;place-items:center;padding:20px}.destination-overlay>section{background:var(--surface);padding:24px;border-radius:18px;max-width:650px;max-height:85vh;overflow:auto}.city-option{display:block;width:100%;text-align:left;margin:8px 0}.must-page{max-width:1400px;margin:auto;padding:30px 3%}.must-heading{display:flex;justify-content:space-between;align-items:center;gap:20px}.must-layout{display:grid;grid-template-columns:1fr 1fr;gap:24px}.must-layout article{padding:16px;border:1px solid var(--border);border-radius:12px;margin-bottom:12px}.must-layout article.selected{border-color:var(--primary);background:var(--primary-soft)}.must-layout p{color:var(--text-secondary);font-size:13px}.data-notice{font-size:13px;color:var(--text-secondary);line-height:1.7}@media(max-width:760px){.must-layout{grid-template-columns:1fr}.must-heading{flex-direction:column;align-items:start}}</style>
 

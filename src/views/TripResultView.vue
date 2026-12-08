@@ -1,7 +1,7 @@
 <script setup>
 import SharedTripBar from '../components/SharedTripBar.vue';
 import {isConfigured as cloudConfigured} from '../vendor/cairn/client.js';
-import {requestItinerarySuggestion} from '../services/itinerarySuggestion.js';
+import {requestItinerarySuggestion,itineraryDiagnostic} from '../services/itinerarySuggestion.js';
 import OptimizationCompare from '../components/OptimizationCompare.vue';
 import ItineraryPlaceChooser from '../components/ItineraryPlaceChooser.vue';
 import {editMessage} from '../planner/editMessages.js';
@@ -33,13 +33,13 @@ import {loadPlacePresentation,safeWebsite} from '../services/placePresentation';
 import PlaceDescription from '../components/PlaceDescription.vue';
 import ActivityImage from '../components/ActivityImage.vue';
 import TouristReviews from '../components/TouristReviews.vue';
-const props=defineProps({itinerarySuggestion:Array,readOnly:Boolean,sharedTrip:Boolean,restored:Object,settings:Object,destination:Object,places:Array,limited:Boolean,pending:Array,dataWarnings:{type:Array,default:()=>[]}});
+const props=defineProps({itinerarySuggestion:Array,itineraryTrace:String,readOnly:Boolean,sharedTrip:Boolean,restored:Object,settings:Object,destination:Object,places:Array,limited:Boolean,pending:Array,dataWarnings:{type:Array,default:()=>[]}});
 const emit=defineEmits(['back','snapshot','edited','share','fork']);
 const archiveMode=ref(Boolean(props.restored)),storageMessage=ref(''),showHotelPicker=ref(false),routeId=ref(props.restored?.routeId||crypto.randomUUID());
 const routeCandidates=ref([]);
 const eligible=computed(()=>[...new Map([...props.places,...routeCandidates.value].map(p=>[p.id,p])).values()]);
 const settings=ref({...props.settings,mustIds:[...(props.settings.mustIds||[])]});
-const variants=ref(props.restored?[structuredClone(JSON.parse(JSON.stringify(props.restored.plan)))]:generateItineraries(eligible.value,settings.value,props.itinerarySuggestion)),pace=ref(props.restored?.plan.id||props.settings.pace),dayIndex=ref(0),active=ref(''),history=ref([]),notice=ref(''),comparison=ref(false);
+const variants=ref(props.restored?[structuredClone(JSON.parse(JSON.stringify(props.restored.plan)))]:generateItineraries(eligible.value,settings.value,props.itinerarySuggestion,(status,reason)=>itineraryDiagnostic(props.itineraryTrace,status,reason))),pace=ref(props.restored?.plan.id||props.settings.pace),dayIndex=ref(0),active=ref(''),history=ref([]),notice=ref(''),comparison=ref(false);
 const routePaths=ref([]);
 const photoEvents=computed(()=>day.value.events.filter(e=>e.place&&e.kind!=='HOTEL'));
 const coverQuote=computed(()=>destinationQuote(props.destination));
@@ -161,10 +161,14 @@ async function replan(){
  const pool=eligible.value;
  replanning=true;
  try{
-  const proposal=Object.keys(config.preservedDays).length?null:await requestItinerarySuggestion(pool,config);
+  const trace='regenerate-'+crypto.randomUUID();
+  const report=(status,reason)=>itineraryDiagnostic(trace,status,reason);
+  const locked=Object.keys(config.preservedDays).length>0;
+  if(locked)report('not_called','locked_days');
+  const proposal=locked?null:await requestItinerarySuggestion(pool,config,fetch,trace);
   if(disposed||props.readOnly||fingerprint(current.value,settings.value)!==base)return;
   archiveMode.value=false;additions.value=false;snapshot();
-  variants.value=generateItineraries(pool,config,proposal);
+  variants.value=generateItineraries(pool,config,proposal,report);
  }finally{replanning=false;}
 }
 function toggleLock(id){if(props.readOnly)return;editTarget.value=id;snapshot();const slots={...settings.value.lockedSlots};if(slots[id])delete slots[id];else{const e=day.value.events.find(e=>e.id===id);slots[id]={date:day.value.date,start:e.start,end:e.end};}settings.value={...settings.value,lockedSlots:slots};editFeedback.value=language.value==='zh'?(slots[id]?'已锁定此景点及时间。':'已解锁。'):(slots[id]?'Place and time locked.':'Unlocked.');}

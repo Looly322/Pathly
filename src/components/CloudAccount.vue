@@ -2,10 +2,37 @@
 import {ref,watch,onMounted,onBeforeUnmount} from 'vue';
 import {isConfigured,supabase,signupsEnabled} from '../vendor/cairn/client.js';
 import {user,passwordRecovery,startAuth,stopAuth,signIn,signUp,signOut,resetPassword,updatePassword} from '../vendor/cairn/auth.js';
+import {finishEmailConfirmation,pendingConfirmationEmail,rememberConfirmationEmail,resendConfirmation} from '../vendor/cairn/auth.js';
 import {loadTrips,getInvite,acceptInvite} from '../vendor/cairn/trips.js';
 import {cloudMessage,stopShared} from '../collaboration/session.js';
 const emit=defineEmits(['open','account']);const opened=ref(false),mode=ref('login'),email=ref(''),password=ref(''),nickname=ref(''),avatar=ref('🌿'),busy=ref(false),message=ref(''),trips=ref([]),allowSignup=ref(false),invite=ref(null);
 const token=ref(sessionStorage.getItem('pathly.pendingInvite')||'');
+const confirmation=ref(new URLSearchParams(location.search).get('auth')==='confirm-email'?{status:'checking'}:null);
+const confirmationEmail=ref(pendingConfirmationEmail());
+const confirmationError=ref('');
+const confirmationReasons={otp_expired:'验证链接已过期或已使用。',access_denied:'验证链接无效或已使用。',network:'暂时无法检查验证结果。'};
+if(confirmation.value)opened.value=true;
+function afterConfirmation(){
+ const status=confirmation.value.status;
+ confirmation.value=null;
+ email.value=confirmationEmail.value;
+ mode.value='login';
+ if(status==='signedIn'){opened.value=false;emit('account');}
+}
+async function resend(){
+ if(busy.value)return;
+ busy.value=true;
+ confirmationError.value='';
+ try{
+  const address=confirmationEmail.value.trim();
+  const {error}=await resendConfirmation(address);
+  if(error)throw error;
+  rememberConfirmationEmail(address);
+  confirmation.value={status:'sent'};
+ }catch(error){
+  confirmationError.value=error.status===429?'发送过于频繁，请稍后再试。':'暂时无法重发验证邮件，请确认邮箱地址后再试。';
+ }finally{busy.value=false;}
+}
 if(location.hash.startsWith('#invite=')){const value=location.hash.slice(8);if(/^[0-9a-f-]{36}$/i.test(value)){token.value=value;sessionStorage.setItem('pathly.pendingInvite',value);history.replaceState(history.state,'',location.pathname+location.search);opened.value=true;}}
 async function run(action){if(busy.value)return;busy.value=true;message.value='';try{await action();}catch(e){message.value=cloudMessage(e);}finally{busy.value=false;}}
 async function refresh(){if(user.value)trips.value=await loadTrips();}
@@ -13,18 +40,44 @@ async function show(){if(user.value&&!passwordRecovery.value&&!token.value){emit
 async function authenticate(){await run(async()=>{
  const action=passwordRecovery.value?()=>updatePassword(password.value):mode.value==='signup'?()=>signUp(email.value,password.value):mode.value==='reset'?()=>resetPassword(email.value):()=>signIn(email.value,password.value);
  const result=await action();if(result.error)throw result.error;password.value='';
+ if(mode.value==='signup'&&!passwordRecovery.value){
+  confirmationEmail.value=email.value.trim();
+  rememberConfirmationEmail(confirmationEmail.value);
+  confirmationError.value='';
+  confirmation.value={status:result.data?.session?'signedIn':'sent'};
+  return;
+ }
  message.value=mode.value==='reset'?'若邮箱可用，重置邮件将发送到该邮箱。':mode.value==='signup'&&!result.data?.session?'请查收确认邮件；完成验证后登录。':'操作成功。';await refresh();if(user.value&&!token.value&&!passwordRecovery.value){opened.value=false;emit('account');}
  });}
 async function profile(){await run(async()=>{const {error}=await supabase.auth.updateUser({data:{nickname:nickname.value.trim().slice(0,40),avatar:avatar.value}});if(error)throw error;message.value='个人资料已保存。';});}
 async function join(){await run(async()=>{const id=await acceptInvite(token.value);sessionStorage.removeItem('pathly.pendingInvite');token.value='';invite.value=null;opened.value=false;emit('open',id);});}
 watch(user,(next,old)=>{nickname.value=next?.user_metadata?.nickname||'';avatar.value=next?.user_metadata?.avatar||'🌿';if(next?.id!==old?.id){stopShared();trips.value=[];}if(opened.value&&next)run(refresh);});
 watch(passwordRecovery,value=>{if(value)opened.value=true;});
-onMounted(()=>{startAuth();signupsEnabled().then(v=>allowSignup.value=v);if(token.value)show();});onBeforeUnmount(stopAuth);
+onMounted(async()=>{
+ const authReady=startAuth();
+ signupsEnabled().then(v=>allowSignup.value=v);
+ if(confirmation.value){
+  const result=await finishEmailConfirmation();
+  await authReady;
+  confirmation.value=result;
+  if(result?.email)confirmationEmail.value=result.email;
+ }else if(token.value)show();
+});onBeforeUnmount(stopAuth);
 defineExpose({show});
 </script>
 <template><button class="text-button" @click="show">{{user?(user.user_metadata?.avatar||'🌿')+' '+(user.user_metadata?.nickname||'我的旅行'):'登录 / 注册'}}</button>
 <Teleport to="body"><div v-if="opened" class="cloud-shade" @click.self="!passwordRecovery&&(opened=false)"><section class="cloud-dialog" role="dialog" aria-modal="true" aria-label="Pathly 个人中心" @keydown.esc="!passwordRecovery&&(opened=false)"><header><div><span class="section-kicker">TRAVEL, TOGETHER</span><h2>{{passwordRecovery?'设置新密码':user?'我的旅行':'让下一段旅程，有人同行'}}</h2></div><button class="text-button" aria-label="关闭个人中心" :disabled="passwordRecovery" @click="opened=false">×</button></header>
-<p v-if="!isConfigured">账户与共享服务尚未配置。请先完成 Supabase 项目配置；原有本机旅行、搜索和地图仍可使用。</p>
+<section v-if="confirmation" aria-label="邮箱验证">
+ <p role="status">{{{checking:'正在验证邮箱…',sent:'验证邮件已发送',signedIn:'邮箱已验证，已登录',verified:'邮箱已验证，请登录',failed:confirmationReasons[confirmation.code]||'验证链接无效，或未能确认验证结果。'}[confirmation.status]}}</p>
+ <p v-if="confirmation.status==='sent'">请打开邮箱，点击邮件里的验证链接，就会回到 Pathly 查看验证结果。</p>
+ <form v-if="['sent','failed'].includes(confirmation.status)&&isConfigured" @submit.prevent="resend">
+  <label>注册邮箱<input v-model="confirmationEmail" type="email" autocomplete="email" required/></label>
+  <button class="outline" :disabled="busy">重新发送验证邮件</button>
+ </form>
+ <p v-if="confirmationError" role="alert">{{confirmationError}}</p>
+ <button v-if="['signedIn','verified','sent','failed'].includes(confirmation.status)" class="text-button" @click="afterConfirmation">{{confirmation.status==='signedIn'?'进入我的账号':'前往登录'}}</button>
+</section>
+<p v-else-if="!isConfigured">账户与共享服务尚未配置。请先完成 Supabase 项目配置；原有本机旅行、搜索和地图仍可使用。</p>
 <template v-else><form v-if="!user||passwordRecovery" @submit.prevent="authenticate"><nav v-if="!passwordRecovery" class="cloud-actions"><button type="button" class="text-button" @click="mode='login'">登录</button><button v-if="allowSignup" type="button" class="text-button" @click="mode='signup'">注册</button><button type="button" class="text-button" @click="mode='reset'">忘记密码</button></nav><label v-if="!passwordRecovery">邮箱<input v-model="email" type="email" autocomplete="email" required/></label><label v-if="mode!=='reset'||passwordRecovery">密码<input v-model="password" type="password" :autocomplete="mode==='login'?'current-password':'new-password'" minlength="8" required/></label><button class="primary" :disabled="busy">{{passwordRecovery?'保存新密码':mode==='signup'?'创建账户':mode==='reset'?'发送重置邮件':'登录'}}</button></form>
 <template v-else><p>{{user.email}}</p><details><summary>昵称与个人头像</summary><form @submit.prevent="profile"><label>昵称<input v-model="nickname" maxlength="40" required/></label><div class="cloud-actions"><button v-for="a in ['🌿','🏔️','🌊','🌻','🧭']" :key="a" type="button" class="outline" :aria-pressed="avatar===a" @click="avatar=a">{{a}}</button></div><button class="outline" :disabled="busy">保存资料</button></form></details>
 <p v-if="!trips.length">还没有云端旅行。生成行程后，点击“邀请同行者”创建共享旅行。</p><article v-for="t in trips" :key="t.id"><div><h3>{{t.name}}</h3><small>{{t.start_date||'日期待定'}} · {{t.trip_members?.[0]?.count||1}} 位同行者</small></div><button class="outline" :disabled="busy" @click="opened=false;$emit('open',t.id)">打开旅行 ↗</button></article><button class="text-button" :disabled="busy" @click="run(async()=>{const r=await signOut();if(r.error)throw r.error;message='已退出账号。'})">退出登录</button></template>

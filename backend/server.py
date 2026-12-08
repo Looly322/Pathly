@@ -18,7 +18,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urlparse(self.path).path
-        if path not in ('/api/assistant/step','/api/assistant/plan','/api/itinerary/suggest'):
+        if path not in ('/api/assistant/step','/api/assistant/plan','/api/itinerary/suggest','/api/itinerary/diagnostic'):
             self.send_error(404);return
         origin=self.headers.get('Origin')
         if origin and urlparse(origin).netloc != self.headers.get('Host'):
@@ -30,6 +30,10 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/itinerary/suggest':
                 from deepseek_itinerary import suggest_itinerary
                 data=suggest_itinerary(payload)
+            elif path=='/api/itinerary/diagnostic':
+                from itinerary_diagnostics import log_event
+                log_event(payload.get('trace'), payload.get('status'), payload.get('reason'))
+                data={}
             elif path=='/api/assistant/plan':
                 from assistant_runtime import run_plan
                 from shared_access import require_shared_editor
@@ -150,5 +154,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     import os
     port = int(os.environ.get('PATHLY_API_PORT', '8787'))
+    from deepseek_itinerary import configured
+    print('DeepSeek key: ' + ('configured' if configured() else 'not configured'), flush=True)
     print(f'Pathly backend: http://127.0.0.1:{port}', flush=True)
     ThreadingHTTPServer(('127.0.0.1', port), Handler).serve_forever()
