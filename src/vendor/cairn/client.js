@@ -5,6 +5,7 @@ const key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY||import.meta.env.VITE_SU
 // Never instantiate a browser client with an administrative key.
 function publicKey(value){if(!value||value.startsWith('sb_secret_'))return false;if(value.startsWith('sb_publishable_'))return true;try{return JSON.parse(atob(value.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role==='anon';}catch{return false;}}
 export const isConfigured=Boolean(url?.startsWith('https://')&&publicKey(key));
+export const initialAuthUrl=location.href;
 export const supabase=isConfigured?createClient(url,key):null;
 let signupsPromise;
 export function signupsEnabled(){

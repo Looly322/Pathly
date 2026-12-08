@@ -1,10 +1,12 @@
+import {clearPresentationCache,writePresentationCache} from './travelStorage.js';
 import {weatherCoordinates} from './weatherService.js';
 // 有界队列、请求去重与正/负缓存：失败和无结果也必须结束加载。
 const cache=new Map(),pending=new Map(),queue=[];
 const running={text:0,photo:0};
 const storageKey='pathly-presentation-v8';
 try{for(const [key,value] of JSON.parse(localStorage.getItem(storageKey)||'[]'))if(value.expires>Date.now())cache.set(key,value);}catch{}
-function persist(){try{localStorage.setItem(storageKey,JSON.stringify([...cache].slice(-200)));}catch{}}
+function persist(){try{writePresentationCache(localStorage,[...cache]);}catch{}}
+export function clearPlaceCache(){clearPresentationCache(localStorage);cache.clear();}
 function run(){for(const lane of ['text','photo'])while(running[lane]<2){
  const at=queue.findIndex(j=>j.lane===lane&&!j.expired);if(at<0)break;
  const job=queue.splice(at,1)[0];clearTimeout(job.waitTimer);running[lane]++;
@@ -23,7 +25,9 @@ export async function loadPlacePresentation(place,city,signal,force=false,option
   const task=schedule(async requestSignal=>{
    const point=weatherCoordinates({...place,coordinateSystem:place.source==='amap'?'GCJ02':place.coordinateSystem});
    const params=new URLSearchParams({name:place.name,...point,city:city||'',category:place.categories?.[0]?.name||'',commonsFile:place.commonsFile||'',wikidata:place.wikidata||place.nameZhSourceId||'',refresh:force?'1':'0',image:part==='text'?'0':'1'});
-   const endpoint=place.source==='opentripmap'&&!/^Q\d+$/.test(place.wikidata||place.nameZhSourceId||'')?'/api/otm/details?'+new URLSearchParams({xid:place.sourceId,name:place.name,part,refresh:force?'1':'0'}):'/api/places/localize?'+params;
+   params.set('country',place.country||'');
+   params.set('countryCode',place.countryCode||'');
+   const endpoint=part==='photo'&&place.source==='geoapify'&&!place.commonsFile?'/api/commons-image?'+params:place.source==='opentripmap'&&!/^Q\d+$/.test(place.wikidata||place.nameZhSourceId||'')?'/api/otm/details?'+new URLSearchParams({xid:place.sourceId,name:place.name,part,refresh:force?'1':'0'}):'/api/places/localize?'+params;
    let data={};
    try{const response=await fetch(endpoint,{signal:AbortSignal.any([requestSignal,AbortSignal.timeout(14000)])});if(!response.ok)throw new Error('PRESENTATION_'+response.status);data=await response.json();}
    catch(error){if(part==='text'){
@@ -34,13 +38,13 @@ export async function loadPlacePresentation(place,city,signal,force=false,option
     try{const fallback=await fetch('/api/places/localize?'+params,{signal:requestSignal});if(fallback.ok)data={...data,...await fallback.json()};}catch{}
    }
 
-   if((part==='photo'||part==='all')&&!data.photo){
-    try{const extra=await fetch('/api/commons-image?'+new URLSearchParams({name:place.nameEnglish||place.name,...point,city:city||'',country:place.country||'',wikidata:place.wikidata||place.nameZhSourceId||'',refresh:force?'1':'0'}),{signal:requestSignal});if(extra.ok){const media=await extra.json();if(media.photo)data={...data,...media};}}catch{}
+   if((part==='photo'||part==='all')&&!data.photo&&!endpoint.startsWith('/api/commons-image')){
+    try{const extra=await fetch('/api/commons-image?'+new URLSearchParams({name:place.name,...point,city:city||'',country:place.country||'',wikidata:place.wikidata||place.nameZhSourceId||'',refresh:force?'1':'0'}),{signal:requestSignal});if(extra.ok){const media=await extra.json();if(media.photo)data={...data,...media};}}catch{}
    }
    if(requestSignal.aborted)throw requestSignal.reason;
    const result={...data};
    if(part==='photo'||part==='all')result.photoStatus=data.photo?'ready':data.photoStatus||'missing';
-   cache.set(key,{data:result,expires:Date.now()+(data.photoStatus==='error'?60000:data.photo||data.nameZh?86400000:600000)});persist();return result;
+   cache.set(key,{data:result,savedAt:Date.now(),expires:Date.now()+(data.photoStatus==='error'?60000:data.photo||data.nameZh?86400000:600000)});persist();return result;
   },options.timeout||25000,part==='text'?'text':'photo',options.priority||0).catch(error=>{
    // 短负缓存避免翻页或重渲染触发重试风暴；手动重试可绕过。
    cache.set(key,{data:{...(part==='photo'||part==='all'?{photoStatus:'error'}:{}),status:'error'},expires:Date.now()+60000});

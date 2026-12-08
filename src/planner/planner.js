@@ -19,7 +19,8 @@ export const clock=value=>`${String(Math.floor(value/60)).padStart(2,'0')}:${Str
 export const roundStart=value=>Math.ceil(value/15)*15;
 const distance=(a,b)=>a&&b?haversineDistance(a,b):0;
 export function preferenceScore(place,settings,selected=[]){
-  return recommendationValue(place,settings,selected).score+10+(settings.mustIds?.includes(place.id)?500:0)-Math.min(30,travelBetween(selected.at(-1)||settings.hotel,place,settings).minutes*.3);
+  const modelPreference=Number.isInteger(place.recommendationRank)?Math.max(6,24-place.recommendationRank):0;
+  return recommendationValue(place,settings,selected).score+10+modelPreference+(settings.mustIds?.includes(place.id)?500:0)-Math.min(30,travelBetween(selected.at(-1)||settings.hotel,place,settings).minutes*.3);
 }
 export function fatigueCost(events){
   let continuous=0,longest=0,walking=0,travel=0,large=0,activities=0,backtracking=0;
@@ -158,7 +159,7 @@ export function fillDay(day,candidates,settings,pace,food=[]){
  }
  return {...next,underfilled:next.items.length<2&&!next.items.some(i=>i.place.visit?.fullDay)};
 }
-export function generateItineraries(candidatePlaces,settings,proposedDays=null){
+export function generateItineraries(candidatePlaces,settings,proposedDays=null,report=()=>{}){
   settings={...settings,origin:settings.hotel||settings.origin};
   const deduped=dedupePlaces(candidatePlaces.map(p=>p.visit||!p.source?p:withVisitProfile(p)).filter(p=>validPlace(p)&&(p.planningEligible!==false||settings.mustIds?.includes(p.id))),[...Object.keys(settings.lockedSlots||{}),...(settings.mustIds||[])]);
  const {places:unique,covered}=collapseContained(deduped,settings.mustIds||[]);
@@ -172,6 +173,7 @@ export function generateItineraries(candidatePlaces,settings,proposedDays=null){
     const useProposal=pace===settings.pace&&Array.isArray(proposedDays)&&proposedDays.length===Number(settings.days)&&!Object.keys(settings.preservedDays||{}).length
       &&proposedDays.every(ids=>Array.isArray(ids)&&ids.length>0&&ids.length<=12&&ids.every(id=>core.some(p=>p.id===id)))
       &&new Set(proposedDays.flat()).size===proposedDays.flat().length;
+    if(proposedDays&&pace===settings.pace&&!useProposal)report('validation_failed','day_count_or_candidate_ids');
     for(let day=0;day<settings.days;day++){
       const date=new Date(settings.date+'T12:00:00');date.setDate(date.getDate()+day);
       const dayDate=`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
@@ -239,8 +241,10 @@ export function generateItineraries(candidatePlaces,settings,proposedDays=null){
     plan.quality=evaluatePlan(plan,settings);
     if(useProposal&&(unplacedMust.length||unplacedRestaurants.length||plan.quality.issues.some(issue=>issue.severity==='error')
       ||days.some((d,i)=>d.items.length!==proposedDays[i].length||d.items.some((item,j)=>item.place.id!==proposedDays[i][j])))){
+      report('validation_failed',unplacedMust.length?'missing_must':unplacedRestaurants.length?'missing_meals':plan.quality.issues.some(issue=>issue.severity==='error')?'schedule_conflict':'schedule_changed_stops');
       return generateItineraries(candidatePlaces,settings).find(variant=>variant.id===pace);
     }
+    if(useProposal)report('adopted','schedule_accepted');
     return plan;
   });
 }
