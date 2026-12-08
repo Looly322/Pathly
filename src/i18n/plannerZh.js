@@ -1,11 +1,11 @@
 export default {
 amapNotConfigured:'国内地点服务尚未配置。请恢复本项目的高德前后端服务配置并重启，重复查询无法解决此问题。',
-apiNotDeployed:'网站搜索接口未部署或返回了网页。请部署项目中的 Python API 后重试。',otmKeyMissing:'景点服务尚未配置：请在部署平台设置 OPEN_TRIP_MAP_API_KEY 后重新部署。',apiTimeout:'搜索服务响应超时，请稍后重试。',apiUnavailable:'暂时无法连接搜索服务，请检查网络或稍后重试。',
+apiNotDeployed:'网站搜索接口未部署或返回了网页。请部署项目中的 Python API 后重试。',otmKeyMissing:'景点服务尚未配置。本地预览请在后端 .env 设置 OPEN_TRIP_MAP_API_KEY 后重启后端；线上请检查部署环境变量。',apiTimeout:'搜索服务响应超时，请稍后重试。',apiUnavailable:'暂时无法连接搜索服务，请检查网络或稍后重试。',
 otmAuth:'OpenTripMap 认证失败，请核对后端密钥配置。',otmLimit:'景点服务已达到请求限制，请稍后再试。',outskirts:'周边地点（距城市中心超过 8 km），仅在设为必去后纳入规划。',
  estimatedWalking:'估算步行负担 {n} km（非道路距离）',
  photoRemoved:'某地点照片加载失败，已移出推荐并重新安排。',
 loadingMedia:'正在恢复图片与中文名称…',retryMedia:'重试图片与中文名称',externalTransit:'在外部地图核对公交 / 地铁',externalTransitNote:'以下链接携带当日相邻地点的准确坐标，并请求中文界面。Pathly 尚未获取或核验海外班次、换乘和耗时；请在 Google 地图核对站点及出发日期，结果不会自动写入行程。',queryTransport:'查询实际公交 / 步行路线',
-apiNotDeployed:'网站搜索接口未部署或返回了网页。请部署项目中的 Python API 后重试。',otmKeyMissing:'景点服务尚未配置：请在部署平台设置 OPEN_TRIP_MAP_API_KEY 后重新部署。',apiTimeout:'搜索服务响应超时，请稍后重试。',apiUnavailable:'暂时无法连接搜索服务，请检查网络或稍后重试。',
+apiNotDeployed:'网站搜索接口未部署或返回了网页。请部署项目中的 Python API 后重试。',otmKeyMissing:'景点服务尚未配置。本地预览请在后端 .env 设置 OPEN_TRIP_MAP_API_KEY 后重启后端；线上请检查部署环境变量。',apiTimeout:'搜索服务响应超时，请稍后重试。',apiUnavailable:'暂时无法连接搜索服务，请检查网络或稍后重试。',
 viewReviews:'查看游客评价',noReviewRating:'暂无评分数据',reviewDirect:'打开对应景点页面',reviewSearch:'搜索景点，请核对城市与国家',
 otmAuth:'OpenTripMap 认证失败，请核对后端密钥配置。',otmLimit:'景点服务已达到请求限制，请稍后再试。',outskirts:'周边地点（距城市中心超过 8 km），仅在设为必去后纳入规划。',
  estimatedWalking:'估算步行负担 {n} km（非道路距离）',

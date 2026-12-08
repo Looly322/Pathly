@@ -19,7 +19,8 @@ export const clock=value=>`${String(Math.floor(value/60)).padStart(2,'0')}:${Str
 export const roundStart=value=>Math.ceil(value/15)*15;
 const distance=(a,b)=>a&&b?haversineDistance(a,b):0;
 export function preferenceScore(place,settings,selected=[]){
-  return recommendationValue(place,settings,selected).score+10+(settings.mustIds?.includes(place.id)?500:0)-Math.min(30,travelBetween(selected.at(-1)||settings.hotel,place,settings).minutes*.3);
+  const modelPreference=Number.isInteger(place.recommendationRank)?Math.max(6,24-place.recommendationRank):0;
+  return recommendationValue(place,settings,selected).score+10+modelPreference+(settings.mustIds?.includes(place.id)?500:0)-Math.min(30,travelBetween(selected.at(-1)||settings.hotel,place,settings).minutes*.3);
 }
 export function fatigueCost(events){
   let continuous=0,longest=0,walking=0,travel=0,large=0,activities=0,backtracking=0;

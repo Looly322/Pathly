@@ -8,6 +8,11 @@ export function personalMessage(error){
  return '云端暂时不可用，本机记录仍然保留，请稍后重试。';
 }
 export async function loadPersonal(kind){if(!user.value)return [];return unwrap(supabase.from('personal_library').select('*').eq('user_id',user.value.id).eq('kind',kind).order('updated_at',{ascending:false}));}
+export async function readSavedHistory(owner,id){
+ if(user.value?.id!==owner)throw Error('ACCOUNT_CHANGED');
+ return unwrap(supabase.from('personal_library').select('id').eq('user_id',owner)
+  .eq('kind','history').eq('id',id).eq('deleted',false).maybeSingle());
+}
 let favoriteRead;
 export function readCloudFavorites(){
  const owner=user.value?.id;

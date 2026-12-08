@@ -5,8 +5,8 @@ export const translatedNames=reactive(new Map());
 const pending=new Set();
 
 export async function translatePlaces(places,destination){
- if(globalThis.document?.documentElement.lang!=='zh-CN'||destination?.countryCode==='CN')return;
- const unique=new Map(places.filter(p=>p?.id&&p.name&&!p.nameZhHans
+ if(globalThis.document?.documentElement.lang!=='zh-CN')return;
+ const unique=new Map(places.filter(p=>p?.id&&p.name&&!p.nameZhHans&&!(destination?.countryCode==='CN'&&p.source==='amap')
   &&!translatedNames.has(p.id)&&!pending.has(p.id)).map(p=>[p.id,p]));
  const items=[...unique.values()];
  for(const p of items)pending.add(p.id);

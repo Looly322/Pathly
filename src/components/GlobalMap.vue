@@ -4,12 +4,13 @@ import {Map as GLMap,Marker,Popup,NavigationControl,LngLatBounds,setWorkerUrl} f
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {t,language} from '../i18n';
-import {WORLD_MAP_STYLE,applyWorldMapStyle,mapPlaceName} from '../utils/mapStyle';
+import {WORLD_MAP_STYLE,worldMapStyle,applyWorldMapStyle,mapPlaceName} from '../utils/mapStyle';
 setWorkerUrl(workerUrl);
 const props=defineProps({destination:Object,places:{type:Array,default:()=>[]},selectedId:String,route:{type:Array,default:()=>[]}});
 const emit=defineEmits(['select','pick']);
 const container=ref(null),failed=ref(false),mapLanguage=ref(language.value);
-let map,observer,loadTimer;const markers=new Map();
+const preferredStyle=worldMapStyle(import.meta.env.VITE_MAPTILER_KEY);
+let activeStyle=preferredStyle,map,observer,loadTimer;const markers=new Map();
 const valid=p=>Number.isFinite(Number(p?.latitude))&&Number.isFinite(Number(p?.longitude))&&Math.abs(Number(p.latitude))<=90&&Math.abs(Number(p.longitude))<=180;
 const coords=p=>[Number(p.longitude),Number(p.latitude)];
 function translateMap(){if(map?.getStyle()?.layers)applyWorldMapStyle(map,mapLanguage.value);}
@@ -44,8 +45,16 @@ function drawRoute(){
  if(map.getSource('pathly-route'))map.getSource('pathly-route').setData(data);
  else{map.addSource('pathly-route',{type:'geojson',data});map.addLayer({id:'pathly-route',source:'pathly-route',type:'line',paint:{'line-color':getComputedStyle(container.value).getPropertyValue('--primary').trim()||'#6945a0','line-width':3,'line-dasharray':[2,2]}});}
 }
-function retry(){failed.value=false;map?.setStyle(WORLD_MAP_STYLE);armTimeout();}
-function armTimeout(){clearTimeout(loadTimer);loadTimer=setTimeout(()=>{if(map&&!map.isStyleLoaded())failed.value=true;},15000);}
+function retry(){setBasemap(preferredStyle);}
+function setBasemap(style){activeStyle=style;failed.value=false;map?.setStyle(style);armTimeout();}
+function armTimeout(){
+ clearTimeout(loadTimer);
+ loadTimer=setTimeout(()=>{
+  if(map?.isStyleLoaded()&&map.areTilesLoaded())return;
+  if(activeStyle!==WORLD_MAP_STYLE)setBasemap(WORLD_MAP_STYLE);
+  else failed.value=true;
+ },15000);
+}
 function streetView(){map?.setZoom(17);}
 watch(language,value=>mapLanguage.value=value);
 watch(mapLanguage,()=>{translateMap();draw();});
@@ -56,12 +65,11 @@ watch(()=>props.destination.id,()=>{if(map&&valid(props.destination))map.jumpTo(
 watch(()=>props.selectedId,()=>{draw();const marker=markers.get(props.selectedId);if(marker){map.panTo(marker.getLngLat(),{duration:0});if(!marker.getPopup().isOpen())marker.togglePopup();}});
 onMounted(()=>{
  try{
-  map=new GLMap({container:container.value,style:WORLD_MAP_STYLE,center:valid(props.destination)?coords(props.destination):[0,0],zoom:12,minZoom:2,maxZoom:20});
+  map=new GLMap({container:container.value,style:activeStyle,center:valid(props.destination)?coords(props.destination):[0,0],zoom:12,minZoom:2,maxZoom:20});
   map.addControl(new NavigationControl({showCompass:false}),'top-left');
   map.on('click',e=>emit('pick',{latitude:e.lngLat.lat,longitude:e.lngLat.lng}));
-  map.on('style.load',()=>{clearTimeout(loadTimer);failed.value=false;translateMap();drawRoute();});
-  map.on('error',()=>{if(!map.isStyleLoaded())failed.value=true;});
-  map.on('idle',()=>{if(map.isStyleLoaded())failed.value=false;});
+  map.on('style.load',()=>{failed.value=false;translateMap();drawRoute();});
+  map.on('idle',()=>{if(map.isStyleLoaded()&&map.areTilesLoaded()){clearTimeout(loadTimer);failed.value=false;if(!map.getSource('pathly-route'))drawRoute();}});
   draw();fit();armTimeout();observer=new ResizeObserver(()=>map?.resize());observer.observe(container.value);
  }catch{failed.value=true;}
 });

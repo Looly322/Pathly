@@ -64,7 +64,6 @@ export function itineraryCoverSummary(plan, nameOf, language) {
     .map(event => nameOf(event.place))).filter(Boolean))];
   if (stops.length < 2) return '';
   const days = plan.days.length;
-  const dayText = ['','一','两','三','四','五','六','七','八','九','十'][days] || days;
-  return language === 'zh' ? `${dayText}天，从${stops[0]}逛到${stops.at(-1)}。`
+  return language === 'zh' ? `沿着${stops[0]}走向${stops.at(-1)}，慢慢认识这座城。`
     : `${days} ${days === 1 ? 'day' : 'days'}, from ${stops[0]} to ${stops.at(-1)}.`;
 }

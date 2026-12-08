@@ -64,7 +64,7 @@ def search_named(params):
         t=e.get('tags',{});p=e.get('center',e)
         if not t.get('name') or p.get('lat') is None or p.get('lon') is None:continue
         identity=f"{e['type']}/{e['id']}"
-        places.append(dict(id='osm-'+identity.replace('/','-'),sourceId=identity,source='openstreetmap',name=t['name'],nameEnglish=t.get('name:en'),nameZh=t.get('name:zh'),latitude=p['lat'],longitude=p['lon'],coordinateSystem='WGS84',city=params.get('city'),countryCode=params.get('countryCode'),address=' '.join(filter(None,[t.get('addr:city'),t.get('addr:street'),t.get('addr:housenumber')])),categories=[{'name':kind}],openingHoursText=t.get('opening_hours'),website=t.get('website'),sourceUrl='https://www.openstreetmap.org/'+identity))
+        places.append(dict(id='osm-'+identity.replace('/','-'),sourceId=identity,source='openstreetmap',name=t['name'],nameEnglish=t.get('name:en'),nameZh=t.get('name:zh-Hans') or t.get('name:zh'),latitude=p['lat'],longitude=p['lon'],coordinateSystem='WGS84',city=params.get('city'),countryCode=params.get('countryCode'),address=' '.join(filter(None,[t.get('addr:city'),t.get('addr:street'),t.get('addr:housenumber')])),categories=[{'name':kind}],openingHoursText=t.get('opening_hours'),website=t.get('website'),sourceUrl='https://www.openstreetmap.org/'+identity))
     return {'places':places,'attribution':'© OpenStreetMap contributors · ODbL'}
 
 

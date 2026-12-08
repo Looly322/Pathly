@@ -58,6 +58,7 @@ def search(params):
         names = {re.sub(r'[^\w]+', '', unicodedata.normalize('NFKC', n).casefold())
                  for n in (name, tags.get('name'), tags.get('name:en'), tags.get('name:zh'), tags.get('alt_name')) if isinstance(n, str) and n}
         record = dict(id='geoapify-'+place_id, sourceId=place_id, source='geoapify', name=name,
+                      sourceAliases=[tags[k] for k in ('name:en','alt_name','official_name') if isinstance(tags.get(k), str)],
                       nameZhHans=tags.get('name:zh-Hans'), nameZh=tags.get('name:zh-Hans') or tags.get('name:zh'),
                       latitude=point[0], longitude=point[1], coordinateSystem='WGS84',
                       city=p.get('city'), countryCode=country.upper(), address=p.get('formatted'),

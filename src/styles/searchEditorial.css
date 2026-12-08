@@ -81,6 +81,4 @@ html[lang=en] #trip-planner .planning-intro h2{font-family:PathlySearchEnglish,G
 @media(min-width:901px) and (max-width:1100px){#trip-planner .planning-intro h2{font-size:36px}}
 /* The original transparent Shenlong manuscript, cropped without changing its strokes.
    A quiet persistent fragment makes the decoration discoverable before pointer reveal. */
-#trip-planner .planning-ink-art{height:250px;max-width:340px;margin-top:42px;background:url('/images/search/lantingxu-ink.webp') right top / auto 250px no-repeat;opacity:.24;pointer-events:none;mask-image:linear-gradient(to bottom,#000 80%,transparent)}
 #trip-planner .planning-weather{margin:12px 0 20px;font-size:13px}
-@media(max-width:900px){#trip-planner .planning-ink-art{height:150px;max-width:100%;background-size:auto 150px;margin-top:24px}}
