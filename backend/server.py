@@ -18,7 +18,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urlparse(self.path).path
-        if path not in ('/api/assistant/step','/api/assistant/plan','/api/itinerary/suggest','/api/itinerary/diagnostic','/api/places/translate','/api/itinerary/recommend','/api/itinerary/cover'):
+        if path not in ('/api/assistant/step','/api/assistant/plan','/api/itinerary/suggest','/api/itinerary/diagnostic','/api/places/translate','/api/itinerary/recommend','/api/itinerary/cover','/api/places/official-hours','/api/places/ctrip-review'):
             self.send_error(404);return
         origin=self.headers.get('Origin')
         if origin and urlparse(origin).netloc != self.headers.get('Host'):
@@ -30,6 +30,12 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/itinerary/suggest':
                 from deepseek_itinerary import suggest_itinerary
                 data=suggest_itinerary(payload)
+            elif path=='/api/places/ctrip-review':
+                from ctrip_reviews import find_review
+                data=find_review(payload)
+            elif path=='/api/places/official-hours':
+                from official_hours import official_hours
+                data=official_hours(payload if isinstance(payload,dict) else {})
             elif path=='/api/itinerary/cover':
                 from itinerary_cover import cover
                 data=cover(payload)

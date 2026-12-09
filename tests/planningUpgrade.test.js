@@ -20,9 +20,9 @@ test('quality identifies sparse days, missing requirements and duplicate sites s
  const place=p('p','城市公园',39.9,116.4,'公园'),d={...scheduleDay([place],settings,'balanced'),date:settings.date};
  const q=evaluatePlan({days:[d,d],included:[]},{...settings,mustIds:['missing']});assert.ok(q.issues.some(i=>i.code==='sparse'));assert.ok(q.issues.some(i=>i.code==='duplicate'));assert.ok(q.issues.some(i=>i.code==='missingMust'));assert.ok(q.days[0].unknownHours);assert.ok(!Object.hasOwn(q,'totalScore'));
 });
-test('restaurant search skips closed nearest option, distinguishes recommended and reserved meals',()=>{
+test('automatic dining only reserves time',()=>{
  const attraction=p('a','历史建筑'),closed={...p('closed','餐厅',39.9171,116.397,'餐厅'),openingHoursByDate:{[settings.date]:[]}},open=p('open','餐厅二',39.9172,116.397,'餐厅');
- const d=scheduleDay([attraction],settings,'balanced',[closed,open]);assert.ok(d.events.some(e=>e.mealType==='recommended'&&e.place.id==='open'));assert.ok(d.events.some(e=>e.mealType==='reservation'&&!e.place));assert.ok(!d.events.some(e=>e.place?.id==='closed'));
+ const d=scheduleDay([attraction],settings,'balanced',[closed,open]);assert.ok(d.events.filter(e=>e.kind==='MEAL').every(e=>!e.place&&e.duration===60));assert.ok(d.events.some(e=>e.mealType==='reservation'&&!e.place));assert.ok(!d.events.some(e=>e.place?.id==='closed'));
 });
 test('interest and subtype diversity have explicit heuristic components, not fabricated reviews',()=>{
  const museum=p('m','博物馆',39.9,116.4,'博物馆'),a=recommendationValue(museum,settings),b=recommendationValue(museum,settings,[museum]);assert.ok(a.interest>0);assert.ok(a.score>b.score);assert.equal(a.ratingUsed,false);
@@ -41,7 +41,7 @@ test('transport stations, motorway exits and hotels are not automatic sightseein
 });
 test('a seated lunch is moved earlier instead of being shortened',()=>{
  const a=p('a','历史建筑'),food=p('f','餐厅',39.9171,116.397,'餐厅');const s={...settings,start:'11:15',end:'16:00'};
- const d=scheduleDay([{place:a,duration:75}],{...s,assignedMeals:{LUNCH:food}},'balanced');const lunch=d.events.find(e=>e.slot==='LUNCH');assert.equal(lunch.place?.id,'f');assert.equal(lunch.duration,60);assert.ok(lunch.end<=810);assert.deepEqual(d.conflicts,[]);
+ const d=scheduleDay([{place:a,duration:75}],{...s,assignedMeals:{LUNCH:food}},'balanced');const lunch=d.events.find(e=>e.slot==='LUNCH');assert.equal(lunch.place?.id,'f');assert.equal(lunch.duration,75);assert.ok(lunch.end<=810);assert.deepEqual(d.conflicts,[]);
 });
 test('official dated closures survive normalization and block even must-visit scheduling',()=>{
  const site=normalizePlace({id:'closed',name:'Centre Pompidou',wikidata:'Q178065',latitude:48.86,longitude:2.3523,source:'opentripmap',category:'CULTURE',subcategories:['CULTURE'],countryCode:'FR'});

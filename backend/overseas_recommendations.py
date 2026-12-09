@@ -22,12 +22,16 @@ def recommend(payload, send=urlopen):
     req = Request('https://api.deepseek.com/chat/completions', json.dumps(body).encode(),
                   {'Authorization':'Bearer '+os.environ['DEEPSEEK_API_KEY'].strip(),'Content-Type':'application/json'})
     try:
+        print("overseas recommendation request started", flush=True)
         with send(req, timeout=12) as response:
             choice = json.load(response)['choices'][0]
         rows = json.loads(choice['message']['content'])['recommendations']
         if not isinstance(rows, list):
             return {'recommendations': []}
-        return {'recommendations': [r for r in rows[:fields['limit']] if isinstance(r,dict) and
-                all(isinstance(r.get(k),str) and 0 < len(r[k]) <= 250 for k in ('name','nameZh','reason'))]}
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        accepted = [r for r in rows[:fields['limit']] if isinstance(r,dict) and
+                all(isinstance(r.get(k),str) and 0 < len(r[k]) <= 250 for k in ('name','nameZh','reason'))]
+        print(f'overseas recommendations returned={len(rows)} usable={len(accepted)}', flush=True)
+        return {'recommendations': accepted}
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+        print(f'overseas recommendation failed: {type(error).__name__}', flush=True)
         return {'recommendations': []}

@@ -1,9 +1,10 @@
 // Full Cairn useAuth lifecycle adapted from React to Vue (MIT Thomas Kleinert).
+import {emailConfirmationUrl} from '../../services/inviteUrls.js';
 import {ref} from 'vue';import {supabase,isConfigured,initialAuthUrl} from './client.js';
 const RECOVERY_KEY='pathly.passwordRecovery';
 export const user=ref(null),loading=ref(isConfigured),passwordRecovery=ref(sessionStorage.getItem(RECOVERY_KEY)==='1');
 let subscription;
-const confirmationUrl=()=>new URL('?auth=confirm-email',location.origin+location.pathname).href;
+const confirmationUrl=token=>emailConfirmationUrl(location.href,token);
 const confirmationEmailKey='pathly.pendingConfirmationEmail';
 export const pendingConfirmationEmail=()=>sessionStorage.getItem(confirmationEmailKey)||'';
 export function rememberConfirmationEmail(email){sessionStorage.setItem(confirmationEmailKey,email);}
@@ -33,7 +34,7 @@ export async function finishEmailConfirmation(){
  }catch{
   return {status:'failed',code:'network'};
  }finally{
-  for(const key of ['auth','token_hash','type','code','error','error_code','error_description','access_token','refresh_token'])url.searchParams.delete(key);
+  for(const key of ['auth','invite','token_hash','type','code','error','error_code','error_description','access_token','refresh_token'])url.searchParams.delete(key);
   url.hash='trip-planner';
   history.replaceState(history.state,'',url);
  }
@@ -49,8 +50,8 @@ export async function startAuth(){
 }
 export function stopAuth(){subscription?.unsubscribe();}
 export const signIn=(email,password)=>supabase.auth.signInWithPassword({email,password});
-export const signUp=(email,password)=>supabase.auth.signUp({email,password,options:{emailRedirectTo:confirmationUrl()}});
-export const resendConfirmation=email=>supabase.auth.resend({type:'signup',email,options:{emailRedirectTo:confirmationUrl()}});
+export const signUp=(email,password,token)=>supabase.auth.signUp({email,password,options:{emailRedirectTo:confirmationUrl(token)}});
+export const resendConfirmation=(email,token)=>supabase.auth.resend({type:'signup',email,options:{emailRedirectTo:confirmationUrl(token)}});
 export const signOut=()=>supabase.auth.signOut();
 export const resetPassword=email=>supabase.auth.resetPasswordForEmail(email,{redirectTo:location.origin});
 export async function updatePassword(password){const result=await supabase.auth.updateUser({password});if(!result.error){sessionStorage.removeItem(RECOVERY_KEY);passwordRecovery.value=false;await supabase.auth.signOut({scope:'others'}).catch(()=>{});}return result;}
