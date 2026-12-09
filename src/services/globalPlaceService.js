@@ -14,10 +14,10 @@ const amapTypes = {
   attractions: '风景名胜', museums: '博物馆', parks: '公园', landmarks: '风景名胜',
   restaurants: '餐饮服务', coffee: '咖啡厅', shopping: '购物服务', entertainment: '体育休闲服务',
 };
-export async function searchGlobalPlaces({ destination, query = '', category = '', radius = 15000, limit = 10, signal }) {
+export async function searchGlobalPlaces({ destination, query = '', category = '', exactNameSearch = false, radius = 15000, limit = 10, signal }) {
   if (destination.countryCode === 'CN') {
     const city = await resolveMapCity(destination.city);
-    const places = await searchAmapPlaces(city.name, query, { cityCode: city.adcode, type: amapTypes[category] || '风景名胜' });
+    const places = await searchAmapPlaces(city.name, query, { cityCode: city.adcode, type: exactNameSearch ? undefined : amapTypes[category] || '风景名胜' });
     return { places, source: 'amap', queryUsed: query };
   }
   return api('current-places', {

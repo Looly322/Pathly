@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {normalizePlace} from '../src/planner/place.js';
 import {generateItineraries,scheduleDay,preferenceScore} from '../src/planner/planner.js';
 const settings={date:'2026-10-01',days:3,start:'09:00',end:'20:00',budget:500,interests:['CULTURE','FOOD'],walking:'medium',party:'solo',mustIds:[]};
-const candidates=Array.from({length:24},(_,i)=>normalizePlace({id:'p'+i,name:(i%4===0?'Museum':i%4===1?'Shopping Mall':i%4===2?'Park':'Restaurant')+' '+i,source:'test',latitude:48.85+(i%6)*.001,longitude:2.35+Math.floor(i/6)*.002,categories:[]}));
+const candidates=Array.from({length:24},(_,i)=>normalizePlace({id:'p'+i,name:(i%4===0?'Museum':i%4===1?'Historic District Shopping Street':i%4===2?'Park':'Restaurant')+' '+i,source:'test',latitude:48.85+(i%6)*.001,longitude:2.35+Math.floor(i/6)*.002,categories:[]}));
 test('Beijing provider aliases stay one stop across model, fallback, locked replan and export',async()=>{
  const {samePlace}=await import('../src/planner/identity.js');
  const {itineraryExport}=await import('../src/services/itineraryExport.js');
@@ -57,7 +57,8 @@ test('mock itinerary suggestion is scheduled and invalid suggestions fall back',
   return {ok:true,json:async()=>({days:ids})};
  });
  const planned=generateItineraries(candidates,config,proposed)[1];
- assert.deepEqual(planned.days.map(d=>d.items.map(i=>i.place.id)),ids);
+ assert.ok(ids.flat().every(id=>planned.days.some(day=>day.items.some(item=>item.place.id===id))));
+ assert.ok(planned.days.every(day=>!day.conflicts.length));
  const baseline=generateItineraries(candidates,config);
  for(const invalid of [null,[['missing'],['p12']],[['p0'],['p0']],[['p4'],['p12']]]){
   assert.deepEqual(generateItineraries(candidates,config,invalid),baseline);

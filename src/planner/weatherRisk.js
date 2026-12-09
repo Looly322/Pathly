@@ -6,9 +6,10 @@ export function exposure(place){
  if(['indoor','outdoor','mixed'].includes(place.environment))return place.environment;
  if(place.indoor===true)return 'indoor';if(place.outdoor===true)return 'outdoor';
  if(place.poiCategory==='MUSEUM')return 'indoor';
+ if(place.category==='SHOPPING'&&/市场|市集|商店街|street market|shopping street|アメ横|仲見世/i.test([place.name,place.type,...(place.categories||[]).map(c=>c.name)].join(' ')))return 'outdoor';
  if(['NATURE','CITY_WALK'].includes(place.category))return 'outdoor';
  const categories=(place.categories||[]).map(c=>c.name||'');
- if(categories.some(c=>/^(Museum|Art Museum|History Museum|博物馆|美术馆)$/.test(c)))return 'indoor';
+ if(['museum','majorMuseum','aquarium'].includes(place.visit?.type)||categories.some(c=>/(?:^|[.])(?:museum|art museum|history museum)$|博物馆|美术馆/i.test(c)))return 'indoor';
  if(categories.some(c=>/^(Park|Garden|Beach|公园|广场|海滩)$/.test(c)))return 'outdoor';
  return 'unknown';
 }

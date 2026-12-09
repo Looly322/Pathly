@@ -18,7 +18,6 @@ const props = defineProps({
   showRoute: Boolean,
   readOnly: Boolean,
   allowCustom: {type:Boolean,default:true},
-  allowCustom: {type:Boolean,default:true},
   routePaths: { type: Array, default: () => [] },
 });
 const emit = defineEmits([
@@ -125,7 +124,9 @@ function syncOverlays() {
   });
   for (const line of routeLines) line.setMap(null);
   routeLines.length = 0;
-  for (const segment of props.routePaths) {
+  const paths = props.routePaths.length || !props.showRoute ? props.routePaths :
+    valid.length > 1 ? [{path: valid.map(p => [p.longitude, p.latitude]), mode:'walk'}] : [];
+  for (const segment of paths) {
     const line = new AMap.Polyline({
       path: segment.path,
       strokeColor: primary(),
@@ -154,6 +155,7 @@ function syncOverlays() {
     const content = document.createElement("span");
     content.className = "pathly-map-marker custom-marker";
     content.textContent = "＋";
+    content.dataset.draftPin = "";
     draftMarker = new AMap.Marker({
       position: [props.draftPoint.longitude, props.draftPoint.latitude],
       content,
@@ -242,15 +244,13 @@ async function identify(point, hotspot = null) {
 function mapClick(event) {
   if (props.readOnly) return;
   if (
-    props.draftPoint ||
-    cityState.value !== "ready" ||
     Date.now() < suppressClickUntil ||
-    Date.now() - lastHotspotAt < 250
+    (!props.marking && (props.draftPoint || cityState.value !== "ready" || Date.now() - lastHotspotAt < 250))
   )
     return;
   const point = {
-    longitude: event.lnglat.getLng(),
-    latitude: event.lnglat.getLat(),
+    longitude: event.lnglat?.getLng?.() ?? event.lnglat?.lng,
+    latitude: event.lnglat?.getLat?.() ?? event.lnglat?.lat,
   };
   if (!hasValidCoordinates(point)) return;
   if (props.marking) {
@@ -264,7 +264,11 @@ function mapClick(event) {
 }
 function hotspotClick(event) {
   if (props.readOnly) return;
-  if (props.marking || props.draftPoint || cityState.value !== "ready") return;
+  if (props.marking) {
+    mapClick({lnglat: event.lnglat || event.location});
+    return;
+  }
+  if (props.draftPoint || cityState.value !== "ready") return;
   clearTimeout(clickTimer);
   lastHotspotAt = Date.now();
   const location = event.lnglat || event.location;
@@ -329,6 +333,7 @@ async function initialize() {
     );
     if (disposed || generation !== lifecycle) return;
     setStatus("ready");
+    if (props.marking) map.setDefaultCursor?.("crosshair");
     syncOverlays();
     await locateCity();
   } catch {
@@ -364,7 +369,10 @@ watch(() => props.fitKey, fitView);
 watch([theme, customColor, language], syncOverlays);
 watch(
   () => props.marking,
-  (value) => map?.setDefaultCursor(value ? "crosshair" : "grab"),
+  (value) => {
+    if (value) closePreview();
+    map?.setDefaultCursor?.(value ? "crosshair" : "grab");
+  },
 );
 onMounted(() => {
   initialize();
@@ -460,7 +468,7 @@ onBeforeUnmount(() => {
         <button @click="locateCity">{{ t("map.cityConfirm") }}</button>
       </div>
       <div
-        v-if="marking && status === 'ready'"
+        v-if="marking && status === 'ready' && allowCustom"
         class="marking-hint"
         role="status"
       >

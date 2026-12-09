@@ -1,3 +1,4 @@
+import {visitFamily} from './recommendationValue.js';
 import {travelBetween} from './travel.js';
 import {samePlace} from './identity.js';
 import {hasLongCommute} from './planQuality.js';
@@ -11,10 +12,13 @@ const pinned=(day,settings)=>settings.preservedDays?.[day.date]||activities(day)
  settings.lockedSlots?.[event.id]||event.reservation||event.place.reservation||event.place.reservationRequired);
 
 export function repairLongCommutes(days,settings,pace,scheduleDay,candidates){
+ const artTrip=settings.interests?.includes('ART')&&settings.interests.every(i=>['ART','FOOD'].includes(i));
+ const galleries=places=>places.filter(place=>visitFamily(place)==='museum'&&!settings.mustIds?.includes(place.id)).length;
  const long=day=>hasLongCommute(minutes(day),settings);
  if(!days.some(long))return;
  const score=group=>group.reduce((total,day)=>total+minutes(day)+(long(day)?720:0),0);
  function tryDay(day,places){
+  if(!artTrip&&galleries(places)>Math.max(2,galleries(day.items.map(item=>item.place))))return null;
   const meals=day.events.filter(e=>e.kind==='MEAL');
   const local={...settings,planningDate:day.date,assignedMeals:day.mealAssignments};
   const oldActivity=activities(day);

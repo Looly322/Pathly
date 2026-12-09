@@ -36,6 +36,8 @@ export function normalizePoi(poi, city) {
   };
   if (!place.poiId || !place.name || !hasValidCoordinates(place)) return null;
   if (text(poi.type)) place.type = poi.type;
+  if (text(poi.typecode)) place.typeCode = poi.typecode;
+  if (text(poi.alias)) place.aliases = [poi.alias];
   if (text(poi.tel)) place.tel = poi.tel;
   if (Array.isArray(poi.photos))
     place.photos = poi.photos

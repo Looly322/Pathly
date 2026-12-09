@@ -1,3 +1,4 @@
+import {localEntertainment} from './attractionEligibility.js';
 import {verifiedAccess} from './verifiedAccess.js';
 import {parseWeeklyHours} from './openingHours.js';
 import {withVisitProfile} from './visitDuration.js';
@@ -27,7 +28,7 @@ export function normalizePlace(raw,destination={}) {
   const match=descriptions.map(d=>rules.find(([,pattern])=>pattern.test(d))).find(Boolean)
     || rules.find(([,pattern])=>pattern.test(raw.name||''));
   const category=raw.source==='opentripmap'?raw.category:match?.[0] || 'ATTRACTION';
-  const subcategories=raw.source==='opentripmap'?raw.subcategories:match?.[2] || [];
+  const subcategories=[...new Set([...(raw.source==='opentripmap'?(raw.subcategories||[]):match?.[2]||[]),...(localEntertainment(raw)?['ENTERTAINMENT']:[])])];
   const duration=raw.source==='opentripmap'&&raw.estimatedDuration || {CULTURE:120,ART:120,NATURE:100,FOOD:60,CAFE:45,SHOPPING:75,FAMILY:150,ENTERTAINMENT:90,NIGHTLIFE:60,CITY_WALK:60,ATTRACTION:90}[category];
   return withVisitProfile({...raw,...verifiedAccess(raw),id:raw.id,source:raw.source,sourceId:raw.sourceId||raw.poiId||raw.id,name:raw.name,
     latitude:raw.latitude==null||raw.latitude===''?NaN:Number(raw.latitude),longitude:raw.longitude==null||raw.longitude===''?NaN:Number(raw.longitude),city:raw.city||destination.city,country:raw.country||destination.country,

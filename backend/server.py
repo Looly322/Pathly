@@ -18,7 +18,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path=urlparse(self.path).path
-        if path not in ('/api/assistant/step','/api/assistant/plan','/api/itinerary/suggest','/api/itinerary/diagnostic','/api/places/translate','/api/itinerary/recommend','/api/itinerary/cover','/api/places/official-hours','/api/places/ctrip-review'):
+        if path not in ('/api/assistant/step','/api/assistant/plan','/api/itinerary/suggest','/api/itinerary/research','/api/itinerary/diagnostic','/api/places/translate','/api/itinerary/recommend','/api/itinerary/cover','/api/places/official-hours','/api/places/ctrip-review'):
             self.send_error(404);return
         origin=self.headers.get('Origin')
         if origin and urlparse(origin).netloc != self.headers.get('Host'):
@@ -30,6 +30,9 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/itinerary/suggest':
                 from deepseek_itinerary import suggest_itinerary
                 data=suggest_itinerary(payload)
+            elif path=='/api/itinerary/research':
+                from itinerary_research import research
+                data=research(payload)
             elif path=='/api/places/ctrip-review':
                 from ctrip_reviews import find_review
                 data=find_review(payload)
@@ -47,7 +50,7 @@ class Handler(BaseHTTPRequestHandler):
                 data=translate(payload)
             elif path=='/api/itinerary/diagnostic':
                 from itinerary_diagnostics import log_event
-                log_event(payload.get('trace'), payload.get('status'), payload.get('reason'))
+                log_event(payload.get('trace'), payload.get('status'), payload.get('reason'), payload.get('details'))
                 data={}
             elif path=='/api/assistant/plan':
                 from assistant_runtime import run_plan
