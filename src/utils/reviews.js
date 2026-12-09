@@ -1,21 +1,25 @@
-// 只使用地点数据携带的链接，不按名称猜测 Tripadvisor 的景点 ID。
-const trustedSources = new Set(['amap', 'opentripmap', 'openstreetmap']);
-const hosts = new Set(['tripadvisor.com', 'www.tripadvisor.com', 'www.tripadvisor.co.uk', 'www.tripadvisor.com.hk']);
-export function tripadvisorDetailUrl(value) {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== 'https:' || !hosts.has(url.hostname) || url.username || url.password || url.port) return null;
-    if (!/^\/Attraction_Review-g\d+-d\d+-Reviews(?:-|\.)[^/]*\.html$/.test(url.pathname)) return null;
-    // 去掉跟踪参数，保留平台提供的详情路径。
-    return url.origin + url.pathname;
-  } catch { return null; }
+const listings=[
+ {names:['景山公园','Jingshan Park'],cities:['北京','北京市','Beijing'],url:'https://you.ctrip.com/sight/beijing1/5170.html#commentModule'},
+ {names:['北海公园','Beihai Park'],cities:['北京','北京市','Beijing'],url:'https://you.ctrip.com/sight/beijing1/232.html#commentModule'},
+ {names:['天安门','天安门城楼'],cities:['北京','北京市','Beijing'],url:'https://you.ctrip.com/sight/beijing1/52666.html'},
+ {names:['南池子美术馆'],cities:['北京','北京市','Beijing'],url:'https://you.ctrip.com/sight/beijing1/5713921.html#commentModule'},
+ {names:['故宫博物院','故宫','Forbidden City','The Palace Museum'],cities:['北京','北京市','Beijing'],url:'https://you.ctrip.com/sight/beijing1/229.html'},
+ {names:['东京塔','東京タワー','Tokyo Tower'],cities:['东京','東京','Tokyo'],url:'https://you.ctrip.com/destinationsite/sight/tokyo294/13230-sight.html'},
+];
+const key=value=>String(value||'').trim().normalize('NFKC').toLowerCase();
+export function verifiedCtripUrl(value){
+ try{
+  const url=new URL(value);
+  return url.origin==='https://you.ctrip.com'&&!url.username&&!url.password&&!url.search&&
+   /^\/(?:destinationsite\/)?sight\/[a-z0-9]+\/\d+(?:-sight)?\.html$/i.test(url.pathname)&&
+   (!url.hash||url.hash==='#commentModule');
+ }catch{return false;}
 }
-export function touristReviewLink(place, destination = {}) {
-  const country = destination.country || place.country || destination.countryCode || place.countryCode;
-  const parts = [place.name, destination.canonicalName || destination.city || place.city, country];
-  const query = [...new Set(parts.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim()))].join(' ');
-  // 只有现有真实 Provider 提供的官网/来源链接可作为详情依据。
-  const direct = trustedSources.has(place.source) && [place.tripadvisorUrl, place.website, place.sourceUrl]
-    .map(tripadvisorDetailUrl).find(Boolean);
-  return { url: direct || `https://www.tripadvisor.com/Search?${new URLSearchParams({q: query})}`, direct: Boolean(direct), query };
+export function touristReviewLink(place,destination={}){
+ if(verifiedCtripUrl(place.reviewUrl))return {url:place.reviewUrl};
+ const city=destination.displayName||destination.canonicalName||destination.city||place.city;
+ const cities=[city,destination.canonicalName,destination.city,place.city].map(key);
+ const names=[place.name,place.nameZh,place.nameZhHans,place.nameLocal,place.nameEnglish].map(key);
+ const direct=listings.find(entry=>entry.names.some(name=>names.includes(key(name)))&&entry.cities.some(name=>cities.includes(key(name))));
+ return direct ? {url:direct.url} : null;
 }

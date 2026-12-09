@@ -1,16 +1,35 @@
 <script setup>
-import {computed} from 'vue';
-import {t} from '../i18n';
+import {computed,ref,watch} from 'vue';
+import {language} from '../i18n';
 import {touristReviewLink} from '../utils/reviews';
 const props=defineProps({place:{type:Object,required:true},destination:{type:Object,default:()=>({})}});
-const link=computed(()=>touristReviewLink(props.place,props.destination));
+const verified=ref(null);
+const known=computed(()=>touristReviewLink(props.place,props.destination));
+const lookup=computed(()=>JSON.stringify({
+ names:[props.place.nameZhHans,props.place.nameZh,props.place.nameLocal,props.place.name].filter(Boolean),
+ cities:[props.destination.displayName,props.destination.canonicalName,props.destination.city,props.place.city].filter(Boolean),
+ address:props.place.address
+}));
+const link=computed(()=>known.value||verified.value);
+watch([known,lookup],async ([existing,body],_,cleanup)=>{
+ verified.value=null;
+ if(existing||!props.place.address)return;
+ const controller=new AbortController();
+ cleanup(()=>controller.abort());
+ try{
+  const response=await fetch('/api/places/ctrip-review',{method:'POST',headers:{'Content-Type':'application/json'},
+   signal:AbortSignal.any([controller.signal,AbortSignal.timeout(22000)]),body});
+  if(!response.ok)return;
+  const match=await response.json();
+  if(!controller.signal.aborted&&match.status==='matched')verified.value={url:match.url};
+ }catch{}
+},{immediate:true});
+const label=computed(()=>language.value==='zh'?'查看携程评价':'View Ctrip reviews');
 // 当前 Provider 没有经核验的游客评分/评论数；禁止将 rate、quality 或旧 mock rating 显示成评价。
 </script>
 <template>
-  <div class="tourist-reviews" @click.stop>
-    <p class="review-rating">{{t('planner.noReviewRating')}}</p>
-    <a class="review-button" :href="link.url" target="_blank" rel="noopener noreferrer" :aria-label="t('planner.viewReviews')+' · '+place.name">{{t('planner.viewReviews')}} ↗</a>
-    <small>Tripadvisor · {{t(link.direct?'planner.reviewDirect':'planner.reviewSearch')}}</small>
+  <div v-if="link" class="tourist-reviews" @click.stop>
+    <a class="review-button" :href="link.url" target="_blank" rel="noopener noreferrer" :aria-label="label+' · '+place.name">{{label}} ↗</a>
   </div>
 </template>
 <style scoped>

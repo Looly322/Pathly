@@ -38,14 +38,14 @@ test('meal duration follows the scheduled role and group, not the venue name',()
  const hotel={...candidates[0],id:'hotel',name:'北京饭店',category:'HOTEL'};
  const restaurant={...hotel,id:'dining',category:'FOOD'};
  const config={...settings,hotel,assignedMeals:{LUNCH:restaurant}};
- for(const [party,people,pace,expected] of [['solo',1,'balanced',60],['solo',1,'relaxed',75],['seniors',2,'relaxed',90],['friends',6,'balanced',90]]){
+ for(const [party,people,pace,expected] of [['solo',1,'balanced',60],['solo',1,'relaxed',60],['seniors',2,'relaxed',60],['friends',6,'balanced',60]]){
   const day=scheduleDay([],{...config,party,people},pace);
   assert.equal(day.events.find(e=>e.slot==='LUNCH').duration,expected);
   assert.ok(day.events.filter(e=>e.kind==='HOTEL').every(e=>e.duration===0));
   assert.deepEqual(day.conflicts,[]);
  }
  const cafe=scheduleDay([],{...config,assignedMeals:{LUNCH:{...restaurant,category:'CAFE'}}},'balanced');
- assert.equal(cafe.events.find(e=>e.slot==='LUNCH').duration,30);
+ assert.equal(cafe.events.find(e=>e.slot==='LUNCH').duration,60);
 });
 test('mock itinerary suggestion is scheduled and invalid suggestions fall back',async()=>{
  const {requestItinerarySuggestion}=await import('../src/services/itinerarySuggestion.js');

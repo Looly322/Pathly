@@ -1,4 +1,5 @@
 <script setup>
+import {validInviteToken} from '../services/inviteUrls.js';
 import {ref,watch,onMounted,onBeforeUnmount} from 'vue';
 import {isConfigured,supabase,signupsEnabled} from '../vendor/cairn/client.js';
 import {user,passwordRecovery,startAuth,stopAuth,signIn,signUp,signOut,resetPassword,updatePassword} from '../vendor/cairn/auth.js';
@@ -17,6 +18,7 @@ function afterConfirmation(){
  confirmation.value=null;
  email.value=confirmationEmail.value;
  mode.value='login';
+ if(token.value){void show();return;}
  if(status==='signedIn'){opened.value=false;emit('account');}
 }
 async function resend(){
@@ -25,7 +27,7 @@ async function resend(){
  confirmationError.value='';
  try{
   const address=confirmationEmail.value.trim();
-  const {error}=await resendConfirmation(address);
+  const {error}=await resendConfirmation(address,token.value);
   if(error)throw error;
   rememberConfirmationEmail(address);
   confirmation.value={status:'sent'};
@@ -33,12 +35,21 @@ async function resend(){
   confirmationError.value=error.status===429?'发送过于频繁，请稍后再试。':'暂时无法重发验证邮件，请确认邮箱地址后再试。';
  }finally{busy.value=false;}
 }
-if(location.hash.startsWith('#invite=')){const value=location.hash.slice(8);if(/^[0-9a-f-]{36}$/i.test(value)){token.value=value;sessionStorage.setItem('pathly.pendingInvite',value);history.replaceState(history.state,'',location.pathname+location.search);opened.value=true;}}
-async function run(action){if(busy.value)return;busy.value=true;message.value='';try{await action();}catch(e){message.value=cloudMessage(e);}finally{busy.value=false;}}
+const incoming=new URL(location.href);
+const incomingToken=incoming.searchParams.get('invite')||new URLSearchParams(incoming.hash.slice(1)).get('invite');
+if(validInviteToken(incomingToken)){
+ token.value=incomingToken;
+ sessionStorage.setItem('pathly.pendingInvite',incomingToken);
+ incoming.searchParams.delete('invite');
+ if(incoming.hash.startsWith('#invite='))incoming.hash='';
+ history.replaceState(history.state,'',incoming);
+ opened.value=true;
+}
+async function run(action){if(busy.value)return;busy.value=true;message.value='';try{await action();}catch(e){message.value=e.message==='INVITE_PUBLIC_URL_REQUIRED'?'邀请回跳尚未配置线上域名，请联系管理员。':cloudMessage(e);}finally{busy.value=false;}}
 async function refresh(){if(user.value)trips.value=await loadTrips();}
-async function show(){if(user.value&&!passwordRecovery.value&&!token.value){emit('account');return;}opened.value=true;await run(async()=>{await refresh();if(token.value&&isConfigured)invite.value=(await getInvite(token.value))[0]||null;});}
+async function show(){if(user.value&&!passwordRecovery.value&&!token.value){emit('account');return;}opened.value=true;await run(async()=>{if(token.value&&isConfigured)invite.value=(await getInvite(token.value))[0]||null;else await refresh();});}
 async function authenticate(){await run(async()=>{
- const action=passwordRecovery.value?()=>updatePassword(password.value):mode.value==='signup'?()=>signUp(email.value,password.value):mode.value==='reset'?()=>resetPassword(email.value):()=>signIn(email.value,password.value);
+ const action=passwordRecovery.value?()=>updatePassword(password.value):mode.value==='signup'?()=>signUp(email.value,password.value,token.value):mode.value==='reset'?()=>resetPassword(email.value):()=>signIn(email.value,password.value);
  const result=await action();if(result.error)throw result.error;password.value='';
  if(mode.value==='signup'&&!passwordRecovery.value){
   confirmationEmail.value=email.value.trim();
@@ -61,6 +72,7 @@ onMounted(async()=>{
   await authReady;
   confirmation.value=result;
   if(result?.email)confirmationEmail.value=result.email;
+  if(token.value)await show();
  }else if(token.value)show();
 });onBeforeUnmount(stopAuth);
 defineExpose({show});
@@ -75,7 +87,7 @@ defineExpose({show});
   <button class="outline" :disabled="busy">重新发送验证邮件</button>
  </form>
  <p v-if="confirmationError" role="alert">{{confirmationError}}</p>
- <button v-if="['signedIn','verified','sent','failed'].includes(confirmation.status)" class="text-button" @click="afterConfirmation">{{confirmation.status==='signedIn'?'进入我的账号':'前往登录'}}</button>
+ <button v-if="['signedIn','verified','sent','failed'].includes(confirmation.status)" class="text-button" @click="afterConfirmation">{{confirmation.status==='signedIn'?(token?'继续处理邀请':'进入我的账号'):'前往登录'}}</button>
 </section>
 <p v-else-if="!isConfigured">账户与共享服务尚未配置。请先完成 Supabase 项目配置；原有本机旅行、搜索和地图仍可使用。</p>
 <template v-else><form v-if="!user||passwordRecovery" @submit.prevent="authenticate"><nav v-if="!passwordRecovery" class="cloud-actions"><button type="button" class="text-button" @click="mode='login'">登录</button><button v-if="allowSignup" type="button" class="text-button" @click="mode='signup'">注册</button><button type="button" class="text-button" @click="mode='reset'">忘记密码</button></nav><label v-if="!passwordRecovery">邮箱<input v-model="email" type="email" autocomplete="email" required/></label><label v-if="mode!=='reset'||passwordRecovery">密码<input v-model="password" type="password" :autocomplete="mode==='login'?'current-password':'new-password'" minlength="8" required/></label><button class="primary" :disabled="busy">{{passwordRecovery?'保存新密码':mode==='signup'?'创建账户':mode==='reset'?'发送重置邮件':'登录'}}</button></form>

@@ -16,13 +16,15 @@ export async function recommendOverseas(settings,city,request=fetch){
 export function matchOverseasRecommendations(places,recommendations,mustIds=[]){
  const verified=places.filter(p=>p.source==='geoapify');
  const selected=new Map();
+ let unmatched=0,ambiguous=0;
  for(const item of recommendations){
   const keys=new Set([item.name,...(Array.isArray(item.aliases)?item.aliases:[])].map(nameKey).filter(Boolean));
   const matches=dedupePlaces(verified.filter(p=>[p.name,p.nameZh,p.nameZhHans,...(p.sourceAliases||[])].some(n=>keys.has(nameKey(n)))),mustIds);
-  if(matches.length!==1)continue;
+  if(matches.length!==1){if(matches.length)ambiguous++;else unmatched++;continue;}
   const p=matches[0];
   if(!p.nameZhHans&&/[\u3400-\u9fff]/u.test(item.nameZh||''))translatedNames.set(p.id,item.nameZh);
   if(!selected.has(p.id))selected.set(p.id,{...p,aliases:[...new Set([...(p.aliases||[]),item.name,item.nameZh])],recommendationReason:item.reason,recommendationRank:selected.size});
  }
+ if(recommendations.length)console.debug('Overseas recommendation matching',{returned:recommendations.length,matched:selected.size,unmatched,ambiguous});
  return dedupePlaces([...selected.values(),...places.filter(p=>!selected.has(p.id))],mustIds);
 }
