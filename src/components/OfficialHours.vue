@@ -1,18 +1,15 @@
 <script setup>
 import {ref,watch} from 'vue';
 import {language} from '../i18n';
+import {loadOfficialHours} from '../services/officialHours';
 const props=defineProps({place:Object,city:String,date:String});
-const hours=ref(null),cache=new Map();
+const hours=ref(null);
 watch(()=>[props.place.name,props.place.nameZh,props.city,props.date],async ([name,nameZh,city,date],_,cleanup)=>{
  hours.value=null;
- const key=JSON.stringify([name,nameZh,city,date]);
- if(cache.has(key)){hours.value=cache.get(key);return;}
- const c=new AbortController();cleanup(()=>c.abort());
- try{
-  const r=await fetch('/api/places/official-hours',{method:'POST',headers:{'Content-Type':'application/json'},
-   signal:AbortSignal.any([c.signal,AbortSignal.timeout(26000)]),body:JSON.stringify({name,nameZh,city,date})});
-  if(r.ok){const result=await r.json();if(!c.signal.aborted){cache.set(key,result);hours.value=result;}}
- }catch{}
+ let current=true;
+ cleanup(()=>{current=false;});
+ const result=await loadOfficialHours({name,nameZh},city,date);
+ if(current)hours.value=result;
 },{immediate:true});
 </script>
 <template>

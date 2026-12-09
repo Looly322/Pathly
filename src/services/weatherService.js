@@ -34,7 +34,7 @@ export function localDate(timezone,now=new Date()){
 }
 export function forecastForDate(data,date,now=new Date()){
  if(!data||date<localDate(data.timezone,now))return null;
- const i=data.daily.time.indexOf(date);if(i<0)return null;
+ const i=data.daily?.time?.indexOf(date);if(!Number.isInteger(i)||i<0)return null;
  const result={date,code:data.daily.weather_code?.[i],high:data.daily.temperature_2m_max?.[i],low:data.daily.temperature_2m_min?.[i],rain:data.daily.precipitation_probability_max?.[i]};
  return [result.code,result.high,result.low,result.rain].every(v=>v==null)?null:result;
 }

@@ -60,7 +60,9 @@ export function visitDuration(p,settings,pace='balanced',item={}){
  if(Number.isFinite(item.duration))return item.duration;
  if(pref?.depth)return profile.range[{quick:0,standard:1,deep:2}[pref.depth]??1];
  // A park day is never shortened by an efficient pace. Long scopes already include breaks.
- const base=profile.fullDay?profile.range[1]:Math.max(profile.range[0],Math.round((p.estimatedDuration||profile.range[1])*({relaxed:1.15,balanced:1,efficient:.9}[pace]||1)/15)*15);
+ const reference=p.estimatedDuration||profile.range[1];
+ const substantial=profile.fullDay||['majorMuseum','historicComplex','scenicArea','zoo'].includes(profile.type);
+ const base=substantial?Math.max(profile.range[1],reference):Math.max(profile.range[0],Math.round(reference*({relaxed:1.15,balanced:1,efficient:.9}[pace]||1)/15)*15);
  return Math.max(base,settings.party==='family'||settings.party==='seniors'?profile.range[1]:0);
 }
 // Containment is NOT identity deduplication. Never infer containment from distance alone.

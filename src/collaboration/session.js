@@ -61,8 +61,9 @@ export async function saveShared(){
  const epoch=generation,sent=latest;shared.saving=true;
  try{
   const doc=one(await unwrap(supabase.rpc('pathly_save_trip',{p_trip_id:shared.id,p_expected_revision:shared.revision,p_snapshot:cleanSnapshot(sent)})));
-  if(epoch!==generation)return;shared.revision=doc.revision;shared.dirty=latest!==sent;shared.error='';if(!shared.dirty)localStorage.removeItem(draftKey(shared.id));
+  if(epoch!==generation)return false;shared.revision=doc.revision;shared.dirty=latest!==sent;shared.error='';if(!shared.dirty)localStorage.removeItem(draftKey(shared.id));
   if(shared.remote?.revision<=doc.revision)shared.remote=null;
+  return true;
  }catch(error){if(epoch===generation){shared.error=cloudMessage(error);clearTimeout(autosave);if(/REVISION_CONFLICT/.test(error.message))await refreshShared();}throw error;
  }finally{if(epoch===generation){shared.saving=false;if(shared.dirty&&!shared.remote&&!shared.error)receiveSharedSnapshot(latest);}}
 }

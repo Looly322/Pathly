@@ -1,17 +1,20 @@
+import {lowValueAutomaticPlace,requestedPlace} from '../planner/attractionEligibility.js';
+import {researchNames,researchedPlaces} from '../data/destinationResearch.js';
+import {matchWish} from '../planner/identity.js';
 import {apiJson} from '../services/apiClient.js';
 import {normalizePlace,validPlace} from '../planner/place.js';
 import {searchPlaces} from '../services/placeService.js';
 import {resolveMapCity} from '../services/cityService.js';
-const queries={CULTURE:['','140100'],FOOD:['','050100'],NATURE:['公园','风景名胜'],SHOPPING:['购物中心','购物服务'],ART:['美术馆','科教文化服务'],CITY_WALK:['历史街区','风景名胜'],ENTERTAINMENT:['娱乐','体育休闲服务'],NIGHTLIFE:['夜景','风景名胜'],FAMILY:['动物园','风景名胜']};
+const queries={CULTURE:['','140100'],FOOD:['','050100'],NATURE:['公园','风景名胜'],SHOPPING:['传统市场','购物服务'],ART:['美术馆','科教文化服务'],CITY_WALK:['历史街区','风景名胜'],ENTERTAINMENT:['剧场','科教文化服务'],NIGHTLIFE:['夜景','风景名胜'],FAMILY:['动物园','风景名胜']};
 // PlaceProvider 契约：search({destination,interests,wishlist}) -> {places,warnings}。
 // 规划器不导入任何地图 SDK 或提供方。未来提供方实现相同方法即可注册。
 export const AmapPlaceProvider={
-  async search({destination,interests=[],wishlist=[],days=3}) {
+  async search({destination,interests=[],wishlist=[],days=3,manualSelection=false}) {
     const city=await resolveMapCity(destination.displayName||destination.city);
     const all=new Map(), warnings=[];
     const pageCount=Math.min(3,Math.max(1,Math.ceil(Number(days)/2)));
-    const categories=[['','风景名胜'],['','110200'],...interests.filter(i=>i!=='FOOD').map(i=>queries[i]).filter(Boolean),...(interests.includes('FOOD')?[queries.FOOD]:[])];
-    const requests=[...wishlist.slice(0,8).map(name=>[name,'',1]),...categories.flatMap(q=>Array.from({length:pageCount},(_,i)=>[...q,i+1]))];
+    const categories=[['','风景名胜'],['','110200'],...interests.filter(i=>i!=='FOOD').map(i=>queries[i]).filter(Boolean),...(interests.includes('ENTERTAINMENT')?[['非遗体验',''],['地方演艺','']]:[]),...(interests.includes('FOOD')?[queries.FOOD]:[])];
+    const requests=[...wishlist.slice(0,8).map(name=>[name,'',1]),...(!manualSelection?researchNames(destination).slice(0,4).map(name=>[name,'',1]):[]),...categories.flatMap(q=>Array.from({length:pageCount},(_,i)=>[...q,i+1]))];
     const deadline=Date.now()+35000;let count=0;
     for(const [keyword,type,pageIndex] of new Map(requests.map(q=>[q.join('|'),q])).values()) {
       if(++count>16||Date.now()>deadline){warnings.push('CANDIDATE_SEARCH_BUDGET');break;}
@@ -88,17 +91,30 @@ export function getPlaceProvider(destination){
 }
 export async function getCandidatePlaces(settings,destination){
  try{
-  const result=await getPlaceProvider(destination).search({...settings,destination});
+  const result=filterCandidates(await getPlaceProvider(destination).search({...settings,destination}),settings,destination);
   if(result.source==='geoapify'&&!result.places.length)throw Error('GEOAPIFY_EMPTY');
   return result;
  }
  catch(error){
   if(destination.countryCode==='CN')throw error;
   if(getPlaceProvider(destination)===GeoapifyPlaceProvider){
-   try{const result=await OpenTripMapPlaceProvider.search({...settings,destination});if(result.places.length)return {...result,warnings:[...result.warnings,error.message]};}catch{}
+   try{const result=filterCandidates(await OpenTripMapPlaceProvider.search({...settings,destination}),settings,destination);if(result.places.length)return {...result,warnings:[...result.warnings,error.message]};}catch{}
   }
-  const fallback=await CurrentOverseasProvider.search({...settings,destination});
+  const fallback=filterCandidates(await CurrentOverseasProvider.search({...settings,destination}),settings,destination);
   if(!fallback.places.length)throw error;
   return {...fallback,warnings:[...(fallback.warnings||[]),error.message],fallbackSource:true};
  }
+}
+
+
+function filterCandidates(result, settings, destination) {
+ if(settings.manualSelection)return result;
+ const places=researchedPlaces(destination,result.places);
+ const wishes=new Set((settings.wishlist||[]).flatMap(name=>{
+  const matches=matchWish(result.places,name);
+  return matches.length===1?[matches[0].id]:[];
+ }));
+ const allowed=place=>!lowValueAutomaticPlace(place)||requestedPlace(place,settings)||wishes.has(place.id);
+ return {...result,places:places.filter(allowed),
+  ...(result.supplement?{supplement:result.supplement.then(places=>places.filter(allowed))}:{})};
 }
