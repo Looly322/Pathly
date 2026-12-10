@@ -4,7 +4,7 @@
 
 ## 为什么上传前端后搜索失效
 
-城市、OpenTripMap 景点、图片资料和天气依赖 `/api/*`。`vite.config.js` 中的 localhost 代理只在本机 dev/preview 生效。单独上传 dist 不包含运行中的 Python 服务。
+城市、海外景点、图片资料和天气依赖 `/api/*`。`vite.config.js` 中的 localhost 代理只在本机 dev/preview 生效。单独上传 dist 不包含运行中的 Python 服务。
 
 ## Vercel
 
@@ -12,7 +12,8 @@
 
 在 Vercel 项目的 Environment Variables 中配置：
 
-- `OPEN_TRIP_MAP_API_KEY`：复制本机 backend/.env 对应值，仅服务端使用。
+- `GEOAPIFY_API_KEY`：默认海外景点服务的服务端密钥。
+- `VITE_OVERSEAS_POI_PROVIDER=opentripmap` 与 `OPEN_TRIP_MAP_API_KEY`：同时配置时才启用 OpenTripMap。默认使用 Geoapify。
 - `VITE_AMAP_KEY`、`VITE_AMAP_SECURITY_CODE`：现有高德 Web JS 凭据，复制本机 .env.local 对应值；核对高德控制台允许域名是否包含线上域名。这是原有客户端 SDK 配置，不能将服务端 OpenTripMap Key 改成 VITE_ 开头。
 
 设置 Production/Preview 所需环境后重新部署。`.env` 不提交、不上传。无需配置 Foursquare。

@@ -15,3 +15,10 @@ export function saveHistory(snapshot,storage=localStorage){const records=readLib
 export function favoriteMatch(entry,type,data){return entry.type===type&&(type==='route'?entry.objectId===data.id:samePlace(entry.data,data));}
 export function favoriteEntry(id,type,data,snapshot){return {id,type,objectId:data.id,name:data.name,city:data.city,latitude:data.latitude,longitude:data.longitude,source:data.source,createdAt:new Date().toISOString(),data,snapshot};}
 export function toggleFavorite(type,data,snapshot,storage=localStorage){const records=readLibrary('favorites',storage);const found=records.find(r=>favoriteMatch(r,type,data));if(found){writeLibrary('favorites',records.filter(r=>r.id!==found.id),storage);return false;}const entry=favoriteEntry(crypto.randomUUID(),type,data,snapshot);writeLibrary('favorites',[entry,...records],storage);return true;}
+
+export function saveMealWorkingCopy(snapshot,storage=localStorage){
+ const records=readLibrary('history',storage);
+ const previous=records.find(record=>record.mealWorkingCopy&&record.snapshot?.routeId===snapshot.routeId);
+ const record={id:previous?.id||crypto.randomUUID(),createdAt:new Date().toISOString(),mealWorkingCopy:true,snapshot};
+ writeLibrary('history',[record,...records.filter(entry=>entry.id!==record.id)],storage);
+}

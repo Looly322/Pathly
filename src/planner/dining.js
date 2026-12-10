@@ -3,9 +3,9 @@ import {preservesLocks} from './feasibility.js';
 export function mealDuration(place,settings) {
  if(!place)return 60;
  const type=[place.name,place.type,...(place.categories||[]).map(c=>c.name)].join(' ');
- if(/火锅|烤肉|hot[ -]?pot|barbecue|yakiniku|shabu/i.test(type))return (settings.people||1)>=6?120:90;
+ if(/火锅|烤肉|自助餐|hot[ -]?pot|barbecue|yakiniku|shabu|buffet/i.test(type))return 90;
  if(/快餐|简餐|fast[ _-]?food|咖啡|cafe|coffee/i.test(type))return 60;
- return /restaurant|餐厅|正餐|中餐|西餐/i.test(type)?75:60;
+ return 60;
 }
 // Place requested meals into the same scheduler; never invent opening hours.
 export function assignRestaurants(days,restaurants,settings,pace,scheduleDay,score){
@@ -20,6 +20,7 @@ export function assignRestaurants(days,restaurants,settings,pace,scheduleDay,sco
      const cost=removed.length*10000+trial.fatigue.travel-days[d].fatigue.travel;
      if(!best||cost<best.cost)best={d,trial,cost,removed};break;
     }
+    if(items.length<=1)break;
     let index=-1;
     for(let i=items.length-1;i>=0;i--){
      const place=items[i].place;

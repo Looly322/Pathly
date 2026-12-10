@@ -23,7 +23,11 @@ export function visitorShopping(place) {
 
 export function lowValueAutomaticPlace(place) {
  const values=descriptors(place);
+ const mapTypes=[place.type,...(place.categories||[]).map(category=>category?.name)].filter(Boolean).join(' ');
  return ordinaryEntertainment(place) ||
+  values.some(value=>/社区公园|小区公园|口袋公园|小区绿地|\b(?:community|neighbou?rhood|pocket) park\b/i.test(value)) ||
+  /培训机构|培训中心|科教文化服务[;；].*培训|公司企业[;；]|公寓住宅|(?:^|\s)(?:office\.|education\.|commercial\.office)/i.test(mapTypes) ||
+  /(?:培训(?:班|学校|中心|机构)|训练营|演艺公司|芭蕾舞团|青少年(?:艺术|演出)团|工作室)(?:[（(].*[）)])?$/u.test(place.name||'') ||
   values.some(value=>/商务住宅|住宅小区|写字楼|办公楼|office building|residential complex|apartments/i.test(value)) ||
   ((place.category==='SHOPPING'||values.some(value=>/购物中心|购物商场|购物广场|购物服务|百货|shopping mall|department store/i.test(value)))&&!visitorShopping(place));
 }
@@ -37,13 +41,18 @@ export function requestedPlace(place,settings) {
 export function sightseeingEligible(place,settings={}) {
  if(requestedPlace(place,settings))return true;
  if(lowValueAutomaticPlace(place))return false;
+ if(settings.tourismGate&&!['S','A','B','C'].includes(place.tourismReview?.tier))return false;
+ if(place.tourismReview?.tier==='C'&&(!settings.interestsChosen||!place.subcategories?.some(tag=>settings.interests?.includes(tag))))return false;
+ if(/^(?:本殿|拝殿|honden(?:\s*\(main shrine\))?)(?:\s*[（(].*[）)])?$/i.test(place.name||''))return false;
  if(place.planningEligible===false)return false;
  // Low-ranked, poorly documented small sites are not automatic fillers. This is
  // a conservative recommendation rule, not a claim about popularity or quality.
  if(place.discoveryRank>20&&['unknown','religious','landmark'].includes(place.visit?.type)&&!place.website&&!place.heritage&&!place.tourismEvidence&&!place.research?.evidence&&!place.visit?.profileId)return false;
  if(['FOOD','CAFE','HOTEL'].includes(place.category))return false;
- if(place.category==='SHOPPING')return settings.interests?.includes('SHOPPING')===true;
- if(place.category==='ENTERTAINMENT')return settings.interests?.some(i=>['ENTERTAINMENT','FAMILY'].includes(i))===true;
+ if(place.category==='SHOPPING')return settings.interests?.includes('SHOPPING')===true||
+  (['market','district'].includes(place.tourismReview?.role)&&['S','A','B'].includes(place.tourismReview?.tier));
+ if(place.category==='ENTERTAINMENT')return settings.interests?.some(i=>['ENTERTAINMENT','FAMILY'].includes(i))===true||
+  (place.tourismReview?.role==='public_venue'&&['S','A'].includes(place.tourismReview?.tier));
  if(/宠物园|宠物乐园|萌宠|pet cafe|petting/i.test(place.name||'')&&!place.tourismEvidence)return false;
  const types=[place.type,...(place.categories||[]).map(c=>c.name)].join(' ');
  if(/餐饮服务|住宿服务|商务住宅|生活服务|金融保险|汽车服务|hotel|restaurant|\boffice\b/i.test(types))return false;

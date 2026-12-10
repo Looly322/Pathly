@@ -3,6 +3,7 @@ import json
 import os
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 import itinerary_research
 
@@ -33,3 +34,16 @@ class ResearchTest(unittest.TestCase):
         self.assertEqual(calls[2]['url'], urls[1])
         self.assertTrue(result['sources'][0]['checkedAt'])
         self.assertEqual(result['sources'][0]['pageExcerpt'], 'Source text kept as evidence')
+
+    def test_empty_and_upstream_errors_are_distinct(self):
+        def no_results(*_args, **_kwargs):
+            return io.BytesIO(b'{"results":[]}')
+
+        def insufficient_balance(request, **_kwargs):
+            raise HTTPError(request.full_url, 402, '', {}, None)
+
+        with patch.dict(os.environ, {'PATHLY_DEEPSEEK_RESEARCH': '1', 'DEEPSEEK_API_KEY': 'fake-test-key'}):
+            self.assertEqual(itinerary_research.research({'city': 'Osaka'}, no_results)['status'], 'empty')
+            result = itinerary_research.research({'city': 'Osaka'}, insufficient_balance)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['errors'], ['SEARCH_HTTP_402'])

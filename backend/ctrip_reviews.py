@@ -10,6 +10,8 @@ from official_hours import PageText
 DETAIL = re.compile(r'https://you\.ctrip\.com/(?:destinationsite/)?sight/[a-z0-9]+/\d+(?:-sight)?\.html', re.I)
 
 
+TRIP_DETAIL = re.compile(r'https://(?:www\.)?trip\.com/travel-guide/attraction/[a-z0-9-]+/[a-z0-9-]+-\d+/?', re.I)
+
 def key(value):
     return re.sub(r'[\W_]+', '', unicodedata.normalize('NFKC', value).casefold())
 
@@ -20,6 +22,14 @@ def read(url, headers):
 
 
 def find_review(payload):
+    ctrip = match_platform(payload, DETAIL, 'you.ctrip.com/sight', 'ctrip')
+    if ctrip['status'] == 'matched':
+        return ctrip
+    trip = match_platform(payload, TRIP_DETAIL, 'trip.com/travel-guide/attraction', 'trip')
+    return trip if trip['status'] == 'matched' else ctrip
+
+
+def match_platform(payload, pattern, site, platform):
     if not isinstance(payload, dict):
         return {'status':'unconfirmed'}
     values = lambda field: [s.strip()[:160] for s in payload.get(field, [])[:4]
@@ -28,24 +38,30 @@ def find_review(payload):
     address = payload.get('address')
     if not names or not cities or not isinstance(address, str) or len(key(address)) < 5:
         return {'status':'unconfirmed'}
-    terms = ' '.join(dict.fromkeys(names + cities[:1])) + ' site:you.ctrip.com/sight'
+    queries = list(dict.fromkeys(f'{name} {city} site:{site}' for name in names for city in cities[:2]))[:4]
     headers = {'User-Agent':'Mozilla/5.0'}
     api_key = os.getenv('BRAVE_SEARCH_API_KEY','').strip()
-    try:
-        if api_key:
-            _, body = read('https://api.search.brave.com/res/v1/web/search?'+urlencode({'q':terms,'count':5}),
-                           {**headers,'X-Subscription-Token':api_key})
-            candidates = [row.get('url','') for row in json.loads(body).get('web',{}).get('results',[])]
-        else:
-            _, body = read('https://html.duckduckgo.com/html/?'+urlencode({'q':terms}),headers)
-            if 'result__a' not in body and 'no-results' not in body:
-                return {'status':'search_failed'}
-            candidates = DETAIL.findall(unquote(html.unescape(body)))
-    except (OSError, ValueError, AttributeError):
-        return {'status':'search_failed'}
-    links = list(dict.fromkeys(link for link in candidates if DETAIL.fullmatch(link)))[:4]
+    candidates = []
+    searched = False
+    for terms in queries:
+        try:
+            if api_key:
+                _, body = read('https://api.search.brave.com/res/v1/web/search?'+urlencode({'q':terms,'count':5}),
+                               {**headers,'X-Subscription-Token':api_key})
+                candidates.extend(row.get('url','') for row in json.loads(body).get('web',{}).get('results',[]))
+            else:
+                _, body = read('https://html.duckduckgo.com/html/?'+urlencode({'q':terms}),headers)
+                if 'result__a' not in body and 'no-results' not in body:
+                    continue
+                candidates.extend(pattern.findall(unquote(html.unescape(body))))
+            searched = True
+        except (OSError, ValueError, AttributeError):
+            continue
+        if len(set(candidates)) >= 4:
+            break
+    links = list(dict.fromkeys(link for link in candidates if pattern.fullmatch(link)))[:4]
     if not links:
-        return {'status':'no_results'}
+        return {'status':'no_results' if searched else 'search_failed'}
     failed = False
     for link in links:
         try:
@@ -53,7 +69,7 @@ def find_review(payload):
         except OSError:
             failed = True
             continue
-        if not DETAIL.fullmatch(final):
+        if not pattern.fullmatch(final):
             continue
         h1 = re.search(r'<h1\b[^>]*>(.*?)</h1>',page,re.I|re.S)
         if not h1 or key(html.unescape(re.sub(r'<[^>]*>','',h1[1]))) not in set(map(key,names)):
@@ -67,5 +83,5 @@ def find_review(payload):
             expected = key(address)
             if any(key(city.removesuffix('市')) in actual for city in cities) and (expected in actual or actual in expected):
                 anchor = '#commentModule' if re.search(r'id=["\']commentModule["\']',page) else ''
-                return {'status':'matched','url':final+anchor}
+                return {'status':'matched','url':final+anchor,'platform':platform}
     return {'status':'detail_failed' if failed else 'unconfirmed'}

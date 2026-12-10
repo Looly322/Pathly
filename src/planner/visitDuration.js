@@ -40,7 +40,7 @@ export function visitProfile(p){
   else if(/museum|gallery|博物馆|美术馆|画廊/i.test(text))type='museum';
   else if(/archaeological|historic.?complex|遗址群|建筑群|古镇|古城|宫殿群/i.test(text))type='historicComplex';
   else if(/temple|shrine|church|cathedral|mosque|寺|教堂|神社|清真/i.test(text))type='religious';
-  else if(/observation|viewpoint|观景台|展望台/i.test(text))type='viewpoint';
+  else if(/observation|viewpoint|tourism\.sights\.tower|东京塔|東京タワー|晴空塔|スカイツリー|观景台|展望台/i.test(text))type='viewpoint';
   else if(/cafe|café|coffee|咖啡/i.test(text))type='cafe';
   else if(/restaurant|FOOD|餐厅|餐馆|饭馆/i.test(text))type='restaurant';
   else if(/street|district|pedestrian|步行街|街区|商业街|CITY_WALK|SHOPPING/i.test(text))type='district';
@@ -53,17 +53,23 @@ export function visitProfile(p){
  return {...base,type,range:verified?.range||base.range,profileId:verified?.key||null,version:VISIT_PROFILE_VERSION,basis:verified?'reviewed-profile':type==='unknown'?'fallback':'type-rule',confidence:verified?'medium':'low',sources:verified?[verified.source]:[p.sourceUrl,p.website].filter(v=>/^https:\/\//.test(v||'')),reviewedAt:verified?'2026-11-10':null,estimated:true};
 }
 export function withVisitProfile(p){const visit=visitProfile(p);const verified=verifiedProfile(p);return {...p,subcategories:[...new Set([...(p.subcategories||[]),...(verified?.key==='louvre'?['ART','CULTURE']:[])])],aliases:[...new Set([...(p.aliases||[]),...(verified?.names||[])])],visit,estimatedDuration:visit.range[1],minimumDuration:visit.range[0],durationEstimated:true,large:visit.range[1]>=180};}
-export function visitDuration(p,settings,pace='balanced',item={}){
+export function visitDuration(p,settings,pace='relaxed',item={}){
  const pref=settings.visitPreferences?.[p.id],profile=p.visit||visitProfile(p);
- if(!p.visit&&!pref)return item.duration||Math.max(p.minimumDuration||15,Math.round((p.estimatedDuration||90)*({relaxed:1.15,balanced:1,efficient:.9}[pace]||1)/5)*5);
  if(Number.isFinite(pref?.minutes))return Math.max(15,pref.minutes);
+ const reviewed=verifiedProfile(p);
+ if(reviewed?.regularMinutes&&!pref?.depth)return reviewed.regularMinutes;
+ if(!p.visit&&!pref&&!p.durationAssessment)return item.duration||Math.max(p.minimumDuration||15,Math.round((p.estimatedDuration||90)/5)*5);
  if(Number.isFinite(item.duration))return item.duration;
- if(pref?.depth)return profile.range[{quick:0,standard:1,deep:2}[pref.depth]??1];
+ const assessed=p.durationAssessment?.confidence!=='low'?p.durationAssessment?.range:null;
+ if(pref?.depth)return (assessed||profile.range)[{quick:0,standard:1,deep:2}[pref.depth]??1];
+ if(assessed)return assessed[1];
  // A park day is never shortened by an efficient pace. Long scopes already include breaks.
- const reference=p.estimatedDuration||profile.range[1];
+ const modelMinutes=p.modelVisitMinutes;
+ const reference=Number.isFinite(modelMinutes)&&modelMinutes>=profile.range[0]&&modelMinutes<=profile.range.at(-1)
+  ? modelMinutes : p.estimatedDuration||profile.range[1];
  const substantial=profile.fullDay||['majorMuseum','historicComplex','scenicArea','zoo'].includes(profile.type);
- const base=substantial?Math.max(profile.range[1],reference):Math.max(profile.range[0],Math.round(reference*({relaxed:1.15,balanced:1,efficient:.9}[pace]||1)/15)*15);
- return Math.max(base,settings.party==='family'||settings.party==='seniors'?profile.range[1]:0);
+ const base=substantial?Math.max(profile.range[1],reference):Math.max(profile.range[0],Math.round(reference/15)*15);
+ return Math.max(base,settings.interests?.includes('FAMILY')?profile.range[1]:0);
 }
 // Containment is NOT identity deduplication. Never infer containment from distance alone.
 export function parentProfile(p){return profiles.find(v=>(!p.countryCode||p.countryCode===v.country)&&haversineDistance(p,{latitude:v.lat,longitude:v.lng})<2&&names(p).some(n=>v.names.some(a=>clean(n)!==clean(a)&&clean(n).startsWith(clean(a))&&clean(a).length>3)));}

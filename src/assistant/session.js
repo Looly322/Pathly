@@ -9,7 +9,7 @@ import {samePlace} from '../planner/identity.js';
 import {sightseeingEligible} from '../planner/attractionEligibility.js';
 const clone=value=>JSON.parse(JSON.stringify(value));
 export const fingerprint=(plan,settings)=>JSON.stringify([plan,settings]);
-export function summarize(plan,settings){return {constraints:{start:settings.start,end:settings.end,budget:settings.budget,interests:settings.interests,transport:settings.transport,walking:settings.walking},hotel:settings.hotel?{id:settings.hotel.id,name:settings.hotel.name}:null,
+export function summarize(plan,settings){return {constraints:{start:settings.start,end:settings.end,interests:settings.interests,transport:settings.transport,walking:settings.walking},hotel:settings.hotel?{id:settings.hotel.id,name:settings.hotel.name}:null,
  days:plan.days.map(d=>({date:d.date,stops:d.events.filter(e=>e.kind==='ACTIVITY').map(e=>({id:e.id,name:e.place.name,start:e.start,end:e.end,locked:!!settings.lockedSlots?.[e.id],must:settings.mustIds?.includes(e.id),environment:exposure(e.place)}))}))};}
 export function validateDraft(plan,settings,original=plan,originalSettings=settings){
  const errors=[];

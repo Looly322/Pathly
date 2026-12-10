@@ -3,7 +3,7 @@ import {localEntertainment} from './attractionEligibility.js';
 export function recommendationValue(place,settings,selected=[]){
  const matches=(place.subcategories||[]).filter(i=>(settings.interests||[]).includes(i));
  const type=place.visit?.type||'unknown';
- const interest=matches.length*45+(settings.party==='family'&&(place.subcategories||[]).includes('FAMILY')?45:0);
+ const interest=matches.length*45+(settings.interests?.includes('FAMILY')&&(place.subcategories||[]).includes('FAMILY')?45:0);
  const diversity=selected.some(p=>(p.visit?.type||p.category)===type)?0:18;
  const evidence=(place.research?.evidence?65:0)+(place.heritage?25:0)+(place.tourismEvidence==='provider-designation'?45:0)+(place.visit?.basis==='reviewed-profile'?10:0)+(place.wikidata?3:0);
  const retrieval=Number.isFinite(place.discoveryRank)?Math.max(0,20-place.discoveryRank):0;
@@ -14,6 +14,7 @@ export function recommendationValue(place,settings,selected=[]){
 }
 // Conservative daytime preference for venues with unknown hours, not an opening-hour fact.
 export function visitFamily(place){
+ if(place.tourismReview?.role==='viewpoint')return 'viewpoint';
  const type=place.visit?.type;
  if(['majorMuseum','museum'].includes(type))return 'museum';
  if(type&&type!=='unknown')return type;

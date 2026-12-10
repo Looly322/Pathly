@@ -36,3 +36,24 @@ export function dedupePlaces(places,preferred=[]){
  return result;
 }
 export function matchWish(places,name){const n=clean(name);const exact=places.filter(p=>namesOf(p).includes(n));if(exact.length)return exact;return places.filter(p=>namesOf(p).some(s=>n.length>=3&&s.includes(n)));}
+
+
+export function collapseVisitOverlaps(places, evidence, protectedPlace=()=>false){
+ const remaining=new Map(places.map(place=>[place.id,place]));
+ const protectedVisit=place=>protectedPlace(place)||place.reservation||place.reservationRequired
+   ||/登楼|城楼|gate tower|tower admission/i.test(place.name||'');
+ const validCoordinates=place=>Number.isFinite(place.latitude)&&Number.isFinite(place.longitude);
+ const tiananmen=places.filter(place=>validCoordinates(place)&&haversineDistance(place,{latitude:39.905,longitude:116.397})<1);
+ const square=tiananmen.find(place=>['天安门广场','tiananmensquare'].includes(clean(place.name)));
+ const gate=tiananmen.find(place=>['天安门','tiananmen'].includes(clean(place.name)));
+ const known=square&&gate?[{keep:square.id,drop:gate.id,kind:'same_visit'}]:[];
+ for(const entry of [...known,...evidence]){
+  const keep=remaining.get(entry.keep),drop=remaining.get(entry.drop);
+  if(!keep||!drop||keep.id===drop.id||protectedVisit(drop)||!['alias','contained','same_visit'].includes(entry.kind))continue;
+  if(!validCoordinates(keep)||!validCoordinates(drop)||haversineDistance(keep,drop)>2)continue;
+  // Compose only accepted IDs. Do not copy names or provider details from an adjacent POI.
+  remaining.set(keep.id,{...keep,duplicateIds:[...new Set([keep.id,...(keep.duplicateIds||[]),drop.id,...(drop.duplicateIds||[])])]});
+  remaining.delete(drop.id);
+ }
+ return [...remaining.values()];
+}

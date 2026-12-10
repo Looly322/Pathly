@@ -11,7 +11,7 @@ const fixed=(place,settings)=>settings.mustIds?.includes(place.id)||settings.loc
 const pinned=(day,settings)=>settings.preservedDays?.[day.date]||activities(day).some(event=>
  settings.lockedSlots?.[event.id]||event.reservation||event.place.reservation||event.place.reservationRequired);
 
-export function repairLongCommutes(days,settings,pace,scheduleDay,candidates){
+export function repairLongCommutes(days,settings,pace,scheduleDay,candidates,paceTarget){
  const artTrip=settings.interests?.includes('ART')&&settings.interests.every(i=>['ART','FOOD'].includes(i));
  const galleries=places=>places.filter(place=>visitFamily(place)==='museum'&&!settings.mustIds?.includes(place.id)).length;
  const long=day=>hasLongCommute(minutes(day),settings);
@@ -28,6 +28,7 @@ export function repairLongCommutes(days,settings,pace,scheduleDay,candidates){
   return results.filter(next=>!next.conflicts.length
    &&activities(next).length===places.length
    &&visiting(next)>=Math.min(visiting(day),180)
+   &&(!paceTarget||paceTarget.minutes(next)>=Math.min(paceTarget.minutes(day),paceTarget.minVisit))
    &&activities(next).length>=Math.min(oldActivity.length,2)
    &&activities(next).every(e=>e.duration>=(days.flatMap(activities).find(old=>old.id===e.id)?.duration||0))
    && meals.map(e=>[e.slot,e.place?.id,e.duration].join(':')).join('|')===
@@ -66,7 +67,7 @@ export function repairLongCommutes(days,settings,pace,scheduleDay,candidates){
    &&!taken.some(existing=>samePlace(existing,p)));
   let best=day;
   for(let j=0;j<places.length;j++){
-   if(fixed(places[j],settings))continue;
+   if(fixed(places[j],settings)||settings.classicMode&&(places[j].tourismReview?.tier==='S'||!places[j].tourismReview&&places[j].webDiscovery))continue;
    const anchors=places.filter((_,k)=>k!==j);
    if(!anchors.length&&settings.hotel)anchors.push(settings.hotel);
    if(!anchors.length)continue;
