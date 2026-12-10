@@ -7,7 +7,7 @@ const open = ref(false);
 <template>
   <div class="theme-control">
     <button class="theme-trigger" @click="open = !open" :aria-expanded="open">
-      <span class="color-dot" />{{ t("theme") }} <span>⌄</span>
+      <span class="color-dot" /><span class="theme-label">{{ t("theme") }}</span> <span>⌄</span>
     </button>
     <div v-if="open" class="theme-popover">
       <button
@@ -29,3 +29,8 @@ const open = ref(false);
     </div>
   </div>
 </template>
+
+<style scoped>
+.theme-trigger, .theme-label { white-space: nowrap; }
+.theme-control { flex-shrink: 0; }
+</style>

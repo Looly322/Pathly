@@ -9,12 +9,12 @@ const queries={CULTURE:['','140100'],FOOD:['','050100'],NATURE:['公园','风景
 // PlaceProvider 契约：search({destination,interests,wishlist}) -> {places,warnings}。
 // 规划器不导入任何地图 SDK 或提供方。未来提供方实现相同方法即可注册。
 export const AmapPlaceProvider={
-  async search({destination,interests=[],wishlist=[],days=3,manualSelection=false}) {
+  async search({destination,interests=[],wishlist=[],days=3,manualSelection=false,recommendationNames=[],party}) {
     const city=await resolveMapCity(destination.displayName||destination.city);
     const all=new Map(), warnings=[];
     const pageCount=Math.min(3,Math.max(1,Math.ceil(Number(days)/2)));
-    const categories=[['','风景名胜'],['','110200'],...interests.filter(i=>i!=='FOOD').map(i=>queries[i]).filter(Boolean),...(interests.includes('ENTERTAINMENT')?[['非遗体验',''],['地方演艺','']]:[]),...(interests.includes('FOOD')?[queries.FOOD]:[])];
-    const requests=[...wishlist.slice(0,8).map(name=>[name,'',1]),...(!manualSelection?researchNames(destination).slice(0,4).map(name=>[name,'',1]):[]),...categories.flatMap(q=>Array.from({length:pageCount},(_,i)=>[...q,i+1]))];
+    const categories=[['','风景名胜'],['','110200'],...interests.filter(i=>i!=='FOOD').map(i=>queries[i]).filter(Boolean),...(party==='family'?[['主题乐园',''],['动物园','风景名胜']]:[]),...(interests.includes('ENTERTAINMENT')?[['非遗体验',''],['地方演艺','']]:[]),...(interests.includes('FOOD')?[queries.FOOD]:[])];
+    const requests=[...wishlist.slice(0,8).map(name=>[name,'',1]),...(!manualSelection?[...new Set([...researchNames(destination),...recommendationNames.slice(0,6)])].slice(0,8).map(name=>[name,'',1]):[]),...categories.flatMap(q=>Array.from({length:pageCount},(_,i)=>[...q,i+1]))];
     const deadline=Date.now()+35000;let count=0;
     for(const [keyword,type,pageIndex] of new Map(requests.map(q=>[q.join('|'),q])).values()) {
       if(++count>16||Date.now()>deadline){warnings.push('CANDIDATE_SEARCH_BUDGET');break;}
@@ -22,7 +22,7 @@ export const AmapPlaceProvider={
         await new Promise(resolve=>setTimeout(resolve,400));
         const hits=await searchPlaces(city.name,keyword,{cityCode:city.adcode,type,pageSize:20,pageIndex,timeout:Math.min(7000,Math.max(1000,deadline-Date.now()))});
         for(const [rank,p] of hits.entries()){
-          if(/停车场|售票处|公共厕所|检票|出入口|管理处|卫生间|地铁站|公交站|存包处|游客中心|观众服务中心|综合服务窗口/.test(p.name)) continue;
+          if(/停车场|售票处|公共厕所|检票|出入口|景区.*入口|遗址公园.*门$|颐和园[-·].*门广场|管理处|卫生间|地铁站|公交站|存包处|游客中心|观众服务中心|综合服务窗口/.test(p.name)) continue;
           const normalized=normalizePlace(p,destination);
           // Provider relevance order, not a fabricated rating or visitor count.
           normalized.discoveryRank=Math.min((pageIndex-1)*20+rank,all.get(p.id)?.discoveryRank??Infinity);
@@ -67,13 +67,17 @@ export const OpenTripMapPlaceProvider={
  }
 };
 const GeoapifyPlaceProvider={
- async search({destination,interests=[]}){
-  const groups=interests.filter(interest=>['CULTURE','CITY_WALK'].includes(interest));
-  const results=await Promise.all((groups.length?groups:['CULTURE','CITY_WALK']).map(interest=>{
+ async search({destination,interests=[],party,classicMode}){
+  const selected=interests.filter(interest=>['CULTURE','CITY_WALK'].includes(interest));
+  const groups=[...new Set([...(classicMode||!selected.length?['CULTURE','CITY_WALK']:selected),...(party==='family'?['FAMILY']:[])])];
+  const nearby=groups.map(interest=>{
    const {latitude,longitude,countryCode}=destination;
    return apiJson('/api/geoapify/places?'+new URLSearchParams({latitude,longitude,countryCode,interest}),{timeout:15000});
-  }));
-  if(results.some(result=>result.source!=='geoapify'||!Array.isArray(result.places)))throw Error('API_INVALID_RESPONSE');
+  });
+  const jobs=await Promise.allSettled(nearby);
+  const results=jobs.filter(job=>job.status==='fulfilled'&&job.value.source==='geoapify'&&Array.isArray(job.value.places)).map(job=>job.value);
+  const failures=jobs.filter(job=>job.status==='rejected');
+  if(!results.length)throw failures[0]?.reason||Error('API_INVALID_RESPONSE');
   const places=new Map();
   for(const {places:matches} of results)for(const raw of matches){
    const place=normalizePlace(raw,destination);
@@ -82,7 +86,8 @@ const GeoapifyPlaceProvider={
    if(existing)existing.subcategories=[...new Set([...existing.subcategories,...place.subcategories])];
    else places.set(place.id,place);
   }
-  return {source:'geoapify',places:[...places.values()],warnings:[],limited:true};
+  if(!places.size&&failures.length)throw failures[0].reason;
+  return {source:'geoapify',places:[...places.values()],warnings:failures.length?['GEOAPIFY_PARTIAL']:[],limited:true};
  }
 };
 export function getPlaceProvider(destination){
@@ -90,19 +95,39 @@ export function getPlaceProvider(destination){
  return import.meta.env?.VITE_OVERSEAS_POI_PROVIDER==='opentripmap'?OpenTripMapPlaceProvider:GeoapifyPlaceProvider;
 }
 export async function getCandidatePlaces(settings,destination){
+ const config={...settings,destination};
+ const selected=getPlaceProvider(destination);
+ if(selected===AmapPlaceProvider)return {...filterCandidates(await selected.search(config),settings,destination),source:'amap'};
+ if(selected===OpenTripMapPlaceProvider){
+  const capabilities=await apiJson('/api/place-providers',{timeout:3500}).catch(()=>null);
+  if(capabilities?.opentripmap===true){
+   const explicit=await selected.search(config).catch(()=>null);
+    if(explicit){
+    const places=filterCandidates(explicit,settings,destination);
+    if(places.places.length)return {...places,source:'opentripmap'};
+   }
+  }
+ }
  try{
-  const result=filterCandidates(await getPlaceProvider(destination).search({...settings,destination}),settings,destination);
+  let result=filterCandidates(await GeoapifyPlaceProvider.search(config),settings,destination);
+  if(settings.classicMode&&result.source==='geoapify'&&result.places.filter(place=>place.research?.evidence).length<Math.min(3,Number(settings.days)||1)){
+   const {latitude,longitude,countryCode}=destination;
+   try{
+    const extra=await apiJson('/api/current-places?'+new URLSearchParams({latitude,longitude,countryCode,radius:50000}),{timeout:5000});
+    const supplemental=filterCandidates({places:(extra.places||[]).map(place=>normalizePlace(place,destination)).filter(validPlace)},settings,destination);
+    result={...result,places:[...result.places,...supplemental.places.filter(place=>place.research?.evidence)],warnings:[...result.warnings,'SUPPLEMENTAL_PLACE_SNAPSHOT']};
+   }catch{/* Keep the map results already verified by Geoapify. */}
+  }
   if(result.source==='geoapify'&&!result.places.length)throw Error('GEOAPIFY_EMPTY');
   return result;
  }
  catch(error){
-  if(destination.countryCode==='CN')throw error;
-  if(getPlaceProvider(destination)===GeoapifyPlaceProvider){
-   try{const result=filterCandidates(await OpenTripMapPlaceProvider.search({...settings,destination}),settings,destination);if(result.places.length)return {...result,warnings:[...result.warnings,error.message]};}catch{}
-  }
-  const fallback=filterCandidates(await CurrentOverseasProvider.search({...settings,destination}),settings,destination);
-  if(!fallback.places.length)throw error;
-  return {...fallback,warnings:[...(fallback.warnings||[]),error.message],fallbackSource:true};
+  const failure=error.message==='GEOAPIFY_KEY_MISSING'||error.message==='GEOAPIFY_EMPTY'
+   ?error.message:'GEOAPIFY_REQUEST_FAILED';
+  const fallback=await CurrentOverseasProvider.search(config).catch(()=>null);
+  const available=fallback&&filterCandidates(fallback,settings,destination);
+  if(!available?.places.length)throw Error(failure,{cause:error});
+  return {...available,source:'open-data',providerWarning:failure,warnings:[...(available.warnings||[]),failure],fallbackSource:true};
  }
 }
 

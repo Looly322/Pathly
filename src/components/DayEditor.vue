@@ -8,7 +8,7 @@ import {searchGlobalPlaces} from '../services/globalPlaceService.js';
 import {placeName} from '../utils/globalLabels.js';
 import PlacePicker from './PlacePicker.vue';
 
-const props = defineProps({day: Object, days: Array, settings: Object, destination: Object, candidates: Array, error: String});
+const props = defineProps({day: Object, days: Array, settings: Object, destination: Object, candidates: Array});
 const emit = defineEmits(['close', 'confirm']);
 const heading = useId();
 const dialog = ref(null), mealPicker = ref(''), notice = ref('');
@@ -174,6 +174,11 @@ async function search() {
           <h3>用餐安排</h3>
           <div v-for="[slot,label] in mealSlots" :key="slot">
             <p><strong>{{label}}</strong> · {{draft.meals[slot]?.name || '预留用餐时间'}} · {{mealDuration(draft.meals[slot],settings)}} 分钟</p>
+            <div class="meal-times">
+              <label>{{label}}到店时间 <input v-model="draft.mealTimes[slot].start" type="time" step="60" /></label>
+              <label>{{label}}结束时间（可选） <input v-model="draft.mealTimes[slot].end" type="time" step="60" /></label>
+              <button v-if="draft.mealTimes[slot].start || draft.mealTimes[slot].end" type="button" class="text-button" @click="draft.mealTimes[slot]={}">使用自动时段</button>
+            </div>
             <button type="button" class="outline" @click="mealPicker=mealPicker===slot?'':slot">搜索或自定义{{label}}餐厅</button>
             <button v-if="draft.meals[slot]" type="button" class="text-button" @click="delete draft.meals[slot]">仅预留用餐</button>
             <PlacePicker v-if="mealPicker===slot" kind="restaurant" :city="destination.displayName||destination.city" :resolved-destination="destination" @choose="draft.meals[slot]=$event;mealPicker=''" />
@@ -209,7 +214,7 @@ async function search() {
       <button type="button" @click="pendingAdd=null;notice=''">返回</button>
     </div>
     <p v-if="draft.moves.length" class="choice">确认后也会重算 {{[...new Set(draft.moves.flatMap(move=>[move.from,move.to]).filter(date=>date!==day.date))].join('、')}}。</p>
-    <p v-if="notice || error" class="editor-error" role="alert">{{notice || error}}</p>
+    <p v-if="notice" class="editor-error" role="alert">{{notice}}</p>
     <footer>
       <button type="button" class="outline" @click="emit('close')">取消</button>
       <button type="button" class="primary" :disabled="Boolean(pendingAdd || moveOut || replacing)" @click="notice='';emit('confirm',draft)">确认并生成</button>
@@ -227,6 +232,6 @@ h2,h3,p{margin:0 0 8px}.editor-body{display:grid;grid-template-columns:minmax(0,
 .entry-heading,.entry-actions,.search,.choice{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
 .entry-actions{margin-top:8px}.entry-actions input[type=number]{width:5em}.drag-handle{cursor:grab;font-size:20px;padding:0 5px}
 .library{max-height:300px;overflow:auto}.library article{display:flex;gap:12px;align-items:center;justify-content:space-between}
-.library small{display:block}.search{margin-top:16px}.search input{width:100%}.choice,.editor-error{margin:8px 22px}.editor-error{color:var(--danger,#a12c24)}
+.meal-times{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:8px 0}.meal-times label{display:grid;gap:4px}.library small{display:block}.search{margin-top:16px}.search input{width:100%}.choice,.editor-error{margin:8px 22px}.editor-error{color:var(--danger,#a12c24)}
 button{min-height:34px} @media(max-width:680px){.editor-body{grid-template-columns:1fr;padding:14px}header,footer{padding:12px 14px}}
 </style>

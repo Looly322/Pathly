@@ -43,8 +43,12 @@ class Handler(BaseHTTPRequestHandler):
                 from itinerary_cover import cover
                 data=cover(payload)
             elif path=='/api/itinerary/recommend':
-                from overseas_recommendations import recommend
-                data=recommend(payload)
+                if isinstance(payload,dict) and payload.get('phase') in ('value','final','durations'):
+                    from itinerary_review import review
+                    data=review(payload)
+                else:
+                    from overseas_recommendations import recommend
+                    data=recommend(payload)
             elif path=='/api/places/translate':
                 from place_translation import translate
                 data=translate(payload)
@@ -107,6 +111,11 @@ class Handler(BaseHTTPRequestHandler):
                 import time
                 REQUEST_DEADLINE.at=time.monotonic()+22
                 data = {'destinations': resolve_destinations(params.get('q', ''))}
+            elif url.path == '/api/place-providers':
+                import os
+                import settings  # load backend environment before reporting capability
+                data = {'geoapify': bool(os.getenv('GEOAPIFY_API_KEY', '').strip()),
+                        'opentripmap': bool(os.getenv('OPEN_TRIP_MAP_API_KEY', '').strip())}
             elif url.path == '/api/geoapify/places':
                 from geoapify_places import search
                 data = search(params)

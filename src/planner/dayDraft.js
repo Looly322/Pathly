@@ -1,6 +1,8 @@
 import {scheduleDay, clock, minutes} from './planner.js';
+import {travelBetween} from './travel.js';
 import {openingSlot} from './feasibility.js';
 import {samePlace} from './identity.js';
+import {mealDuration} from './dining.js';
 import {editMessage} from './editMessages.js';
 
 export const mealSlots = [['LUNCH', '午餐'], ['DINNER', '晚餐']];
@@ -20,8 +22,45 @@ export function createDayDraft(day, settings) {
       keepBoth: day.intentionalRepeats?.includes(item.place.id) || false,
     })),
     meals: dayMeals(day),
+    mealTimes: Object.fromEntries(mealSlots.map(([slot])=>[slot,{...settings.mealTimesByDate?.[day.date]?.[slot]}])),
     moves: [],
   };
+}
+
+// Return null only when the replacement needs the scheduler.
+export function replaceMealInPlace(day, settings, slot, place) {
+  const index=day.events.findIndex(event=>event.kind==='MEAL'&&event.slot===slot);
+  if(index<0)return null;
+  const original=day.events[index];
+  const manual=settings.mealTimesByDate?.[day.date]?.[slot];
+  const unchangedLocation=original.place&&place&&Number.isFinite(place.latitude)&&Number.isFinite(place.longitude)
+    &&original.place.latitude===place.latitude&&original.place.longitude===place.longitude;
+  const rename=unchangedLocation&&original.place.id===place.id;
+  if(!rename&&!manual?.end&&place&&mealDuration(place,settings)>original.duration)return null;
+  if(place&&!rename){
+    const hours=openingSlot(place,day.date,original.start,original.duration);
+    if(hours.status==='closed'||hours.start!==original.start)return null;
+  }
+  const events=[...day.events];
+  const meal={...original,place,mealType:place?'specified':'reservation',
+    foodCandidate:{...original.foodCandidate,matchedId:place?.id||null}};
+  events[index]=meal;
+  if(!unchangedLocation){
+    const previous=events.slice(0,index).findLast(event=>event.place)?.place||settings.hotel||settings.origin;
+    const nextIndex=events.findIndex((event,i)=>i>index&&event.place);
+    const next=events[nextIndex];
+    const incoming=place?travelBetween(previous,place,settings):travelBetween(null,null,settings);
+    const outgoing=next?travelBetween(place||previous,next.place,settings):null;
+    if(original.start<(events[index-1]?.end??minutes(settings.start))+incoming.minutes)return null;
+    if(next&&next.start<events[nextIndex-1].end+outgoing.minutes)return null;
+    meal.travel=incoming;
+    if(next)events[nextIndex]={...next,travel:outgoing};
+  }
+  const travel=events.reduce((sum,event)=>sum+(event.travel?.minutes||0),0);
+  const walking=events.reduce((sum,event)=>sum+(event.travel?.walking||0),0);
+  const mealAssignments={...day.mealAssignments};
+  if(place)mealAssignments[slot]=place;else delete mealAssignments[slot];
+  return {...day,events,mealAssignments,fatigue:{...day.fatigue,travel,walking},userEdited:true};
 }
 
 export function recalculateDay(plan, config, date, draft) {
@@ -43,6 +82,20 @@ export function recalculateDay(plan, config, date, draft) {
     if (locks[item.place.id]?.date === date && !draft.items.some(e => e.place.id === item.place.id && e.locked)) delete locks[item.place.id];
   }
 
+  const mealTimesByDate={...config.mealTimesByDate};
+  if(draft.mealTimes){
+    const times={};
+    const validTime=value=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value||'');
+    for(const [slot,label] of mealSlots){
+      const {start,end}=draft.mealTimes[slot]||{};
+      if(!start&&!end)continue;
+      if(!validTime(start)||(end&&(!validTime(end)||minutes(end)-minutes(start)<60))){
+        throw Error(date+' '+label+'请填写有效的到店时间，用餐时段至少 60 分钟。');
+      }
+      times[slot]={start,end:end||null};
+    }
+    mealTimesByDate[date]=times;
+  }
   const updates = new Map();
   const visitPreferences = {...config.visitPreferences};
   for (const [dayDate, items] of affected) {
@@ -70,11 +123,58 @@ export function recalculateDay(plan, config, date, draft) {
         lockedSlots[event.id] ||= {date: dayDate, start: event.start, end: event.end};
       }
     }
-    const schedule = scheduleDay(items.map(({place, duration}) => ({place, duration: duration || undefined})), {
-      ...config, planningDate: dayDate, assignedMeals, lockedSlots, visitPreferences: preferences,
+    const oldMeals=dayMeals(original);
+    const changedSlots=mealSlots.filter(([slot])=>oldMeals[slot]?.id!==assignedMeals[slot]?.id
+      ||JSON.stringify(config.mealTimesByDate?.[dayDate]?.[slot]||{})!==JSON.stringify(mealTimesByDate[dayDate]?.[slot]||{})).map(([slot])=>slot);
+    const holds=Object.fromEntries(original.events.filter(event=>event.kind==='MEAL').map(event=>[event.slot,{
+      start:event.start,
+      duration:changedSlots.includes(event.slot)?mealDuration(assignedMeals[event.slot],config):event.duration,
+      fixed:true,
+    }]));
+    const daySettings={
+      ...config, mealTimesByDate, planningDate: dayDate, assignedMeals, lockedSlots, visitPreferences: preferences,
       separateLunchRest: true,
-    }, plan.id);
+    };
+    const stops=items.map(({place,duration})=>({place,duration:duration||undefined}));
+    const run=(order,mealHolds)=>scheduleDay(order,{...daySettings,mealHolds},plan.id);
+    const valid=schedule=>!schedule.conflicts.length&&mealSlots.every(([slot])=>
+      !(holds[slot]||assignedMeals[slot]||mealTimesByDate[dayDate]?.[slot])||schedule.events.some(event=>event.slot===slot));
+    let schedule=run(stops,holds);
+    if(changedSlots.length&&!valid(schedule)){
+      const flexible={...holds};
+      for(const slot of changedSlots){
+        if(flexible[slot])flexible[slot]={...flexible[slot],fixed:false};
+      }
+      const orders=[stops];
+      for(let from=0;from<stops.length&&orders.length<48;from++){
+        if(lockedSlots[stops[from].place.id])continue;
+        for(let to=0;to<stops.length&&orders.length<48;to++){
+          if(from===to)continue;
+          const order=[...stops];
+          order.splice(to,0,order.splice(from,1)[0]);
+          orders.push(order);
+        }
+      }
+      for(const mealHolds of [holds,flexible]){
+        if(valid(schedule))break;
+        for(const order of orders){
+          const trial=run(order,mealHolds);
+          if(valid(trial)){schedule=trial;break;}
+        }
+      }
+    }
 
+    const dateLabel=Number(dayDate.slice(5,7))+' 月 '+Number(dayDate.slice(8,10))+' 日';
+    for(const meal of schedule.events.filter(event=>event.window?.fixed)){
+      const mealName=meal.place?.name||mealSlots.find(([slot])=>slot===meal.slot)?.[1];
+      const occupiedUntil=meal.end+(meal.slot==='LUNCH'?30:0);
+      const clash=original.events.find(event=>lockedSlots[event.id]&&lockedSlots[event.id].start<occupiedUntil&&lockedSlots[event.id].end>meal.start);
+      if(clash)throw Error(dateLabel+'，'+mealName+'的用餐'+(meal.slot==='LUNCH'?'及午休':'')+'时段 '+clock(meal.start)+'–'+clock(occupiedUntil)+' 与锁定活动「'+clash.place.name+'」重叠。');
+      const minimum=60;
+      if(meal.duration<minimum)throw Error(dateLabel+'，'+mealName+'至少需要 '+minimum+' 分钟，请延长用餐时段。');
+    }
+    const late=schedule.events.find(event=>event.end>minutes(config.end));
+    if(late)throw Error(dateLabel+'，'+(late.place?.name||(late.reason==='lunchRest'?'午休':mealSlots.find(([slot])=>slot===late.slot)?.[1])||'最后一项活动')+'预计 '+clock(late.end)+' 结束，超出当天设定的结束时间 '+config.end+'。');
     const conflict = schedule.events.find(event => {
       if (!event.place || event.kind === 'HOTEL') return false;
       const slot = openingSlot(event.place, dayDate, event.start, event.duration);
@@ -83,6 +183,10 @@ export function recalculateDay(plan, config, date, draft) {
     if (conflict) throw Error(dayDate + '「' + conflict.place.name + '」在 ' + clock(conflict.start) + ' 无法按开放时段安排。请缩短停留、调整顺序或更换地点。');
     let previous = minutes(config.start);
     for (const event of schedule.events) {
+      if(event.window?.fixed && event.start < previous + (event.travel?.minutes||0)) {
+        const meal=event.place?.name||mealSlots.find(([slot])=>slot===event.slot)?.[1];
+        throw Error(dateLabel+'，上一项活动后最早 '+clock(previous+(event.travel?.minutes||0))+' 能到达「'+meal+'」，赶不上指定的 '+clock(event.start)+'。');
+      }
       if (event.travel?.minutes && event.start < previous + event.travel.minutes) {
         throw Error(dayDate + ' 前往「' + event.place?.name + '」预计需 ' + event.travel.minutes + ' 分钟，赶不上 ' + clock(event.start) + '。');
       }
@@ -90,8 +194,9 @@ export function recalculateDay(plan, config, date, draft) {
     }
     const unavailableMeal = mealSlots.find(([slot]) => {
       const event = schedule.events.find(entry => entry.slot === slot);
-      return (assignedMeals[slot] && event?.place?.id !== assignedMeals[slot].id)
-        || (event && (event.start < event.window.start || event.end > event.window.end));
+      return ((holds[slot]||mealTimesByDate[dayDate]?.[slot])&&!event)
+        || (assignedMeals[slot] && event?.place?.id !== assignedMeals[slot].id)
+        || (event?.window?.fixed && (event.start < event.window.start || event.end > event.window.end));
     });
     if (unavailableMeal) {
       const [slot, name] = unavailableMeal;
@@ -104,8 +209,7 @@ export function recalculateDay(plan, config, date, draft) {
       throw Error(dayDate + '「' + (park?.place.name || '大型景区') + '」的游览时段与正餐或午休重叠。请调整顺序或停留时长。');
     }
     if (schedule.conflicts.length) {
-      const late = schedule.events.find(event => event.end > minutes(config.end));
-      throw Error(dayDate + ' ' + (late ? '「' + (late.place?.name || '最后一项活动') + '」在 ' + clock(late.end) + ' 结束，超过当天结束时间 ' + config.end + '。' : editMessage(schedule.conflicts.join(', '))));
+      throw Error(dateLabel+'，'+editMessage(schedule.conflicts.join(', ')));
     }
     if (dayDate === date) {
       for (const item of items.filter(entry => entry.locked)) {
@@ -121,6 +225,6 @@ export function recalculateDay(plan, config, date, draft) {
   }
   return {
     plan: {...plan, days: plan.days.map(day => updates.get(day.date) || day)},
-    settings: {...config, lockedSlots: locks, visitPreferences},
+    settings: {...config, mealTimesByDate, lockedSlots: locks, visitPreferences},
   };
 }

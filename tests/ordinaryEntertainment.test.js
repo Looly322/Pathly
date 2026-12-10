@@ -40,6 +40,12 @@ test('候选不足时，补点和附近换点候选仍排除所有普通门店',
   assert.deepEqual(fillDay(empty,[...shops,show],settings,'balanced').items.map(x=>x.place.id),[show.id]);
 });
 
+test('自动安排排除普通社区公园，但保留用户指定的地点', () => {
+  const park=place('local-park','居民区社区公园',{type:'公园'});
+  assert.ok(generateItineraries([park,show],settings).every(plan=>!ids(plan).includes(park.id)));
+  assert.ok(generateItineraries([park],{...settings,mustIds:[park.id]}).every(plan=>ids(plan).includes(park.id)));
+});
+
 test('候选发送和海外名称匹配均拦截普通门店，明确必去和弹窗手选仍可加入', async () => {
   let sent;
   await requestItinerarySuggestion([...shops,show],settings,async (_, options)=>{
