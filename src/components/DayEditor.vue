@@ -72,10 +72,11 @@ function resolveAdd(original) {
 function remove(item) {
   if (item.locked || fixed(item)) return;
   const movedIn = draft.value.moves.some(move => move.to === props.day.date && samePlace(move.item.place, item.place));
-  if (isRequired(item) && !movedIn) return;
+
   const index = items.value.indexOf(item);
   if (index < 0) return;
   if (replacing.value === item) replacing.value = null;
+  if (isRequired(item) && !movedIn) draft.value.removedRequired.push(item.place);
   items.value.splice(index, 1);
   draft.value.moves = draft.value.moves.filter(move => move.to !== props.day.date || !samePlace(move.item.place, item.place));
 }
@@ -160,7 +161,7 @@ async function search() {
               <small v-else>固定预约</small>
               <button type="button" :disabled="item.locked || fixed(item) || isRequired(item)" @click="replacing=item">换一个</button>
               <button v-if="days.length>1" type="button" :disabled="item.locked || fixed(item)" @click="moveOut=item">移至日期</button>
-              <button type="button" :disabled="item.locked || fixed(item) || (isRequired(item) && !draft.moves.some(move=>move.to===day.date&&samePlace(move.item.place,item.place)))" @click="remove(item)">移除</button>
+              <button type="button" :disabled="item.locked || fixed(item)" @click="remove(item)">移除</button>
             </div>
           </li>
         </ol>

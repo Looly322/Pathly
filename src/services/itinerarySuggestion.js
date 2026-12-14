@@ -18,7 +18,7 @@ export async function researchDestination(destination,settings,request=fetch,pub
    resultCount:data?.resultCount||0};
  }catch(error){return {status:'failed',sources:[],code:error.name==='TimeoutError'?'PROXY_TIMEOUT':'PROXY_UNAVAILABLE'};}
 }
-export async function requestItinerarySuggestion(places, settings, request=fetch, trace=null,destination=null) {
+export async function requestItinerarySuggestion(places, settings, request=fetch, trace=null,destination=null,{bothPaces=false}={}) {
  const required=new Set(settings.mustIds||[]);
  const candidates=places.filter(place=>validPlace(place)&&sightseeingEligible(place,settings))
   .map(place=>({place,rank:preferenceScore(place,settings)}))
@@ -33,13 +33,17 @@ export async function requestItinerarySuggestion(places, settings, request=fetch
  preferences.weather=(settings.weather?.daily?.time||[]).slice(0,16).map((date,index)=>({date,precipitation:settings.weather.daily.precipitation_probability_max?.[index]??null}));
  try{
   const response=await request('/api/itinerary/suggest',{
-   method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(10000),
-   body:JSON.stringify({trace,preferences,sources:settings.tourismGate?[]:sources,candidates:candidates.map(({id,name,category,subcategories,latitude,longitude,estimatedDuration,openingHoursText,price,priceCurrency,visit,research,environment,tourismReview})=>
+   method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(bothPaces?13000:10000),
+   body:JSON.stringify({trace,preferences,bothPaces,sources:settings.tourismGate?[]:sources,candidates:candidates.map(({id,name,category,subcategories,latitude,longitude,estimatedDuration,openingHoursText,price,priceCurrency,visit,research,environment,tourismReview})=>
     ({id,name,category,subcategories,latitude,longitude,estimatedDuration,openingHoursText:openingHoursText??null,price:price??null,priceCurrency:priceCurrency??null,visitType:visit?.type,visitRange:visit?.range,environment,research,priority:tourismReview?.tier}))}),
   });
   if(!response.ok)itineraryDiagnostic(trace,'request_failed','proxy_http_'+response.status);
   if(!response.ok)return null;
   const result=await response.json();
+  if(bothPaces)return Object.fromEntries(['relaxed','efficient'].flatMap(pace=>{
+   const plan=result.plans?.[pace];
+   return Array.isArray(plan?.days)?[[pace,{days:plan.days,themes:plan.themes,sources}]]:[];
+  }));
   return result.days?destination?{days:result.days,themes:result.themes,sources}:result.days:null;
  }catch{itineraryDiagnostic(trace,'request_failed','proxy_unreachable_or_timeout');return null;}
 }

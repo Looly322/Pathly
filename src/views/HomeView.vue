@@ -1,5 +1,6 @@
 <script setup>
-import {tripDraft,draftError} from '../state/tripDraft';
+import ScheduleError from '../components/ScheduleError.vue';
+import {tripDraft,draftError,saveDraftHotel} from '../state/tripDraft';
 import FavoriteButton from '../components/FavoriteButton.vue';
 import PlacePicker from '../components/PlacePicker.vue';
 import {reactive,ref,computed,watch,onMounted,onUnmounted} from 'vue';
@@ -18,7 +19,22 @@ import CitySearch from '../components/CitySearch.vue';
 import PreferenceSelector from '../components/PreferenceSelector.vue';
 const props=defineProps({initial:Object,selectedCity:String,busy:Boolean,progress:String});
 const emit=defineEmits(['generate','open-map','cancel','update:selectedCity']);
+const generationLabels={
+ destination:['正在获取目的地信息…','Finding your destination…'],
+ recommend:['正在分析景点…','Researching attractions…'],
+ verify:['正在核实景点位置…','Verifying locations…'],
+ duration:['正在评估游览时间…','Assessing visit durations…'],
+ routes:['正在计算游览路线…','Calculating routes…'],
+ schedule:['正在安排每日行程…','Scheduling each day…'],
+ supplement:['正在补充可安排的景点…','Finding additional attractions…'],
+ review:['正在校验行程合理性…','Checking the itinerary…'],
+};
 const form=tripDraft;
+const confirmedHotelName=ref('');
+function confirmHotel(hotel){
+ if(saveDraftHotel(hotel))confirmedHotelName.value=hotel.name;
+}
+
 const wish=ref(''),error=ref(false);
 const weatherDestination=ref(null),weatherOptions=ref([]),weatherLoading=ref(false),weatherError=ref('');let weatherRun=0;
 const weatherDates=computed(()=>Array.from({length:Math.min(14,Math.max(1,Number(form.days)||1))},(_,i)=>{const d=new Date(form.date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+i);return Number.isFinite(d.getTime())?d.toISOString().slice(0,10):'';}).filter(Boolean));
@@ -73,7 +89,9 @@ function beginJourney(){if(!form.selectedCity.trim()){hero.value?.querySelector(
 <div class="form-section"><div class="label-row">{{t('planner.pace')}}</div><div class="pace-options"><button v-for="(label,id) in t('planner.paces')" :key="id" type="button" class="chip" :class="{selected:form.pace===id}" :aria-pressed="form.pace===id" @click="form.pace=id"><strong>{{label}}</strong></button></div></div>
 <div class="form-section walking-row"><span>{{t('walking')}}</span><div class="segmented"><button type="button" v-for="id in ['low','medium','high']" :key="id" :class="{selected:form.walking===id}" :aria-pressed="form.walking===id" @click="form.walking=id">{{t(id)}}</button></div></div>
 
-<div class="form-section"><h3>{{language==='zh'?'入住酒店 / 住宿位置':'Hotel / accommodation'}}</h3><PlacePicker :city="form.selectedCity" kind="hotel" @choose="form.hotel=$event"/><p v-if="form.hotel">{{form.hotel.name}} · {{form.hotel.address}} <FavoriteButton type="hotel" :data="form.hotel"/><button type="button" @click="form.hotel=null">×</button></p></div><div class="form-section"><h3>{{language==='zh'?'想去的餐厅':'Requested restaurants'}}</h3><PlacePicker :city="form.selectedCity" kind="restaurant" @choose="!form.restaurants.some(p=>p.id===$event.id)&&form.restaurants.push($event)"/><p v-for="r in form.restaurants" :key="r.id">{{r.name}} <FavoriteButton type="restaurant" :data="r"/><select v-model="r.mealPreference"><option :value="undefined">{{language==='zh'?'午餐或晚餐':'Either meal'}}</option><option value="LUNCH">{{language==='zh'?'午餐':'Lunch'}}</option><option value="DINNER">{{language==='zh'?'晚餐':'Dinner'}}</option></select><button type="button" @click="form.restaurants=form.restaurants.filter(p=>p.id!==r.id)">×</button></p></div><div class="wishlist-section"><div class="label-row">{{t('planner.mustOptional')}}</div><p>{{t('planner.mustHint')}}</p><div class="wish-input"><input v-model="wish" :aria-label="t('planner.mustName')" :placeholder="t('planner.mustName')" @keydown.enter.prevent="addWish"/><button type="button" @click="addWish" :disabled="!wish.trim()">{{t('add')}}</button></div><div class="wish-tags"><span v-for="name in form.wishlist" :key="name">{{name}}<button type="button" @click="form.wishlist=form.wishlist.filter(n=>n!==name)" :aria-label="t('remove')+name">×</button></span><span v-for="place in form.mustPlaces" :key="place.id">{{place.name}}<button type="button" @click="form.mustPlaces=form.mustPlaces.filter(p=>p.id!==place.id)" :aria-label="t('remove')+place.name">×</button></span></div><button class="outline" type="button" @click="openMap" :disabled="busy">⌖ {{t('planner.addMust')}}</button></div>
-<p v-if="draftError" role="status">{{draftError}}</p><p v-if="error" class="error" role="alert">{{t('invalid')}}</p><p v-if="busy" role="status">{{t('planner.loading')}} {{progress}}</p><button v-if="busy" type="button" class="outline" @click="emit('cancel')">{{t('livePlan.cancel')}}</button><button class="primary generate" :disabled="busy">{{t('generate')}} ↗</button><p class="form-footnote">{{t('planner.honest')}}</p>
-</form></section></section><section class="home-end"><p>{{words.foot}}</p><details class="photo-credits"><summary>{{words.credits}} · Pexels / Unsplash</summary><p v-for="credit in photoCredits" :key="credit.id"><a :href="credit.source" target="_blank" rel="noopener">{{credit.id}} · {{credit.author}}</a> · <a :href="credit.licenseUrl" target="_blank" rel="noopener">{{credit.license}}</a></p></details></section></main></template>
+<div class="form-section"><h3>{{language==='zh'?'入住酒店 / 住宿位置':'Hotel / accommodation'}}</h3><PlacePicker :city="form.selectedCity" kind="hotel" :confirmed-hotel="form.hotel" @choose="confirmHotel">
+ <template #hotel-actions><FavoriteButton v-if="form.hotel" type="hotel" :data="form.hotel"/><button type="button" @click="form.hotel=null">×</button></template>
+</PlacePicker></div><div class="form-section"><h3>{{language==='zh'?'想去的餐厅':'Requested restaurants'}}</h3><PlacePicker :city="form.selectedCity" kind="restaurant" @choose="!form.restaurants.some(p=>p.id===$event.id)&&form.restaurants.push($event)"/><p v-for="r in form.restaurants" :key="r.id">{{r.name}} <FavoriteButton type="restaurant" :data="r"/><select v-model="r.mealPreference"><option :value="undefined">{{language==='zh'?'午餐或晚餐':'Either meal'}}</option><option value="LUNCH">{{language==='zh'?'午餐':'Lunch'}}</option><option value="DINNER">{{language==='zh'?'晚餐':'Dinner'}}</option></select><button type="button" @click="form.restaurants=form.restaurants.filter(p=>p.id!==r.id)">×</button></p></div><div class="wishlist-section"><div class="label-row">{{t('planner.mustOptional')}}</div><p>{{t('planner.mustHint')}}</p><div class="wish-input"><input v-model="wish" :aria-label="t('planner.mustName')" :placeholder="t('planner.mustName')" @keydown.enter.prevent="addWish"/><button type="button" @click="addWish" :disabled="!wish.trim()">{{t('add')}}</button></div><div class="wish-tags"><span v-for="name in form.wishlist" :key="name">{{name}}<button type="button" @click="form.wishlist=form.wishlist.filter(n=>n!==name)" :aria-label="t('remove')+name">×</button></span><span v-for="place in form.mustPlaces" :key="place.id">{{place.name}}<button type="button" @click="form.mustPlaces=form.mustPlaces.filter(p=>p.id!==place.id)" :aria-label="t('remove')+place.name">×</button></span></div><button class="outline" type="button" @click="openMap" :disabled="busy">⌖ {{t('planner.addMust')}}</button></div>
+<p v-if="draftError" role="status">{{draftError}}</p><p v-if="error" class="error" role="alert">{{t('invalid')}}</p><p v-if="busy" role="status">{{generationLabels[progress]?.[language==='zh'?0:1]||t('planner.loading')}}</p><button v-if="busy" type="button" class="outline" @click="emit('cancel')">{{t('livePlan.cancel')}}</button><button class="primary generate" :disabled="busy">{{t('generate')}} ↗</button><p class="form-footnote">{{t('planner.honest')}}</p>
+</form></section></section><Teleport to="body"><ScheduleError v-if="confirmedHotelName" success :heading="language==='zh'?'酒店已确认':'Hotel confirmed'" :message="language==='zh'?`已将「${confirmedHotelName}」设为本次旅行的住宿地点。`:`${confirmedHotelName} is set as your accommodation for this trip.`" :button-label="language==='zh'?'确定':'OK'" @close="confirmedHotelName=''"/></Teleport><section class="home-end"><p>{{words.foot}}</p><details class="photo-credits"><summary>{{words.credits}} · Pexels / Unsplash</summary><p v-for="credit in photoCredits" :key="credit.id"><a :href="credit.source" target="_blank" rel="noopener">{{credit.id}} · {{credit.author}}</a> · <a :href="credit.licenseUrl" target="_blank" rel="noopener">{{credit.license}}</a></p></details></section></main></template>
 <style scoped src="./homeEditorial.css"></style>

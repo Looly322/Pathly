@@ -36,7 +36,7 @@ const cloudSaving=ref(false),cloudSaveMessage=ref('');
 let pendingCloudSave=null;
 const restored=ref(null),latestSnapshot=ref(null),resultKey=ref(0),returnPage=ref('home');
 let version=0,action='generate';
-const reviewedVariants=ref(null),generationMessage=ref('');
+const reviewedVariants=ref(null),generationMessage=ref(''),generationStage=ref('');
 const destinationName=city=>language.value==='zh'?city.displayName:city.canonicalName;
 function changeCity(value){
  const normalize=city=>city.trim().toLocaleLowerCase();
@@ -60,8 +60,11 @@ async function begin(form,intent='generate'){stopShared();cloudTripId.value=null
  reviewedVariants.value=null;generationMessage.value='';
  restored.value=null;resultKey.value++;action=intent;updateDraft(form);settings.value=form;selectedCity.value=form.selectedCity;must.value=form.mustPlaces||[];busy.value=true;error.value='';
  const token=++version;
+ generationStage.value='destination';
+ const started=performance.now();
  try{
   const found=await resolveDestinations(form.selectedCity);
+  console.debug('Pathly performance',{phase:'destination',ms:Math.round(performance.now()-started)});
   if(token!==version)return;
   if(found.length===1)await choose(found[0],token);else candidates.value=found;
  }catch(e){if(token===version)error.value=searchErrorKey(e,'planner.resolveFailed');}
@@ -76,11 +79,12 @@ async function choose(city,token=version){
   pending.value=previousMust.filter(p=>!must.value.includes(p)).map(p=>p.name+(language.value==='zh'?'（与目的地距离过远或国家不符，请在地图重新选择）':' (outside destination area; select again on the map)'));
   if(action!=='map'){
    const result=await planWithTourismResearch(city,{...settings.value,mustPlaces:must.value,mustIds:must.value.map(p=>p.id)},
-    {trace:'generate-'+crypto.randomUUID(),isCurrent:()=>token===version,weather:weatherJob,previous:places.value});
+    {trace:'generate-'+crypto.randomUUID(),isCurrent:()=>token===version,weather:weatherJob,previous:places.value,onStage:stage=>{if(token===version)generationStage.value=stage;}});
    if(!result||token!==version)return;
    must.value=result.must;places.value=result.places;settings.value=result.settings;reviewedVariants.value=result.variants;
    pending.value.push(...result.unresolved);
-   page.value='result';window.scrollTo(0,0);
+   const rendering=performance.now();page.value='result';window.scrollTo(0,0);
+   nextTick(()=>requestAnimationFrame(()=>console.debug('Pathly performance',{phase:'render',ms:Math.round(performance.now()-rendering)})));
    return;
   }
   const data=await getCandidatePlaces({...settings.value,manualSelection:true},city);
@@ -174,7 +178,7 @@ window.addEventListener('popstate',browserNavigate);onBeforeUnmount(()=>window.r
 <template><header class="site-header" @animationend="headerEntered=true" @focusin="headerEntered=true" :class="{'home-header':page==='home','nav-ready':headerEntered}"><div class="header-brand"><BrandLogo/><span>{{t('subtitle')}}</span></div><nav v-if="page==='home'" class="home-nav" :aria-label="language==='zh'?'首页导航':'Home navigation'"><a href="#travel-interests">{{language==='zh'?'寻找灵感':'Inspiration'}}</a><a href="#travel-destinations">{{language==='zh'?'探索目的地':'Destinations'}}</a><a href="#trip-planner">{{language==='zh'?'规划旅程':'Plan a journey'}} ↗</a></nav><div class="header-controls"><button v-if="page!=='home'||tripDraft.selectedCity" class="text-button" @click="exitTrip">{{language==='zh'?'退出旅行，返回首页':'Exit trip · Home'}}</button><button class="text-button" @click="startNew">{{language==='zh'?'新建计划':'New trip'}}</button><button v-if="!cloudUser" class="text-button" @click="openAccount">个人中心</button><CloudAccount ref="accountControl" @account="accountAfterLogin" @open="loadCloudTrip"/><LanguageSelector/><ThemeSelector/></div></header>
 <ScheduleError v-if="cloudError" :message="cloudError" :heading="language==='zh'?'云端操作未完成':'Cloud action incomplete'" @close="cloudError=''"/>
 <AccountView v-if="page==='account'" @back="leaveLibrary" @new="startNew" @open="openSnapshot" @cloud="loadCloudTrip" @add="addFavorite" @login="accountControl.show()"/>
-<HomeView v-if="page==='home'" :initial="settings" :selected-city="selectedCity" :busy="busy" @generate="begin($event)" @open-map="begin($event,'map')" @cancel="cancel" @update:selected-city="changeCity"/>
+<HomeView v-if="page==='home'" :initial="settings" :selected-city="selectedCity" :busy="busy" :progress="generationStage" @generate="begin($event)" @open-map="begin($event,'map')" @cancel="cancel" @update:selected-city="changeCity"/>
 <ScheduleError v-if="error || generationMessage" :message="generationMessage || t(error)" @close="error='';generationMessage=''"/>
 <div v-if="candidates.length" class="destination-overlay" role="dialog" aria-modal="true" :aria-label="t('planner.chooseCity')"><section><h2>{{t('planner.chooseCity')}}</h2><p>{{t('planner.chooseHint')}}</p><button class="outline city-option" v-for="city in candidates" :key="city.id" @click="choose(city)">{{destinationName(city)}} · {{city.country}} · {{city.region}}</button><button class="text-button" @click="cancel">{{t('planner.close')}}</button></section></div>
 <main v-if="page==='must'" class="must-page"><div class="must-heading"><div><h1>{{t('planner.pickTitle')}}</h1><p>{{t('planner.pickHint')}}</p></div><button class="primary" @click="back">{{t('planner.done')}}</button></div><p v-if="limited" class="data-notice">{{t('planner.snapshot')}}</p><p v-if="places.some(p=>p.source==='openstreetmap')"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL</a></p><div class="must-layout"><UnifiedTripMap :destination="destination" :places="places" :active="active" selecting @select="active=$event" @add="addMust" @pick="mapPick"/><section><PlaceSearchPanel v-if="destination.countryCode==='CN'" :city="destination.displayName" :city-code="destination.adcode" :enabled="!busy" :selected-places="must" :wishlist="settings.wishlist" @view="previewMust" @add="addMust"/><p v-if="pickNotice">{{t('planner.noNearby')}}</p><h2>{{t('planner.candidate')}}</h2><article v-for="place in places" :key="place.id" :id="'must-'+place.id" :class="{selected:active===place.id}"><strong>{{mapPlaceName(place,language)}}</strong><p>{{place.address}}</p><small v-if="place.isOutskirts">{{t('planner.outskirts')}}</small><button class="outline" @click="toggleMust(place)">{{t(must.some(p=>p.id===place.id)?'planner.mustAdded':'planner.add')}}</button></article></section></div></main>

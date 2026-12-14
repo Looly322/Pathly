@@ -41,7 +41,14 @@ const routeCandidates=ref([]);
 const reviewedPool=ref(null);
 const eligible=computed(()=>[...new Map([...(reviewedPool.value||props.places),...routeCandidates.value].map(p=>[p.id,p])).values()]);
 const settings=ref({...props.settings,mustIds:[...(props.settings.mustIds||[])]});
-const variants=ref(props.restored?[structuredClone(JSON.parse(JSON.stringify(props.restored.plan)))]:props.initialVariants||generateItineraries(eligible.value,settings.value)),pace=ref(props.restored?.plan.id||props.settings.pace),dayIndex=ref(0),active=ref(''),history=ref([]),notice=ref('');
+function restoreVariants(saved){
+ const original=structuredClone(JSON.parse(JSON.stringify(saved.plan)));
+ const stored=(saved.variants||[]).filter(plan=>plan.id!==original.id&&PACES[plan.id]);
+ const alternatives=stored.length?stored:generateItineraries(saved.places||[],settings.value)
+  .filter(plan=>plan.id!==original.id&&plan.days.every(day=>day.items.length&&!day.conflicts?.length&&!day.diversityConflict));
+ return [original,...alternatives];
+}
+const variants=ref(props.restored?restoreVariants(props.restored):props.initialVariants||generateItineraries(eligible.value,settings.value)),pace=ref(props.restored?.plan.id||props.settings.pace),dayIndex=ref(0),active=ref(''),history=ref([]),notice=ref('');
 const routePaths=ref([]);
 const photoEvents=computed(()=>day.value.events.filter(e=>e.place&&!['HOTEL','VISIT_CONTINUATION'].includes(e.kind)));
 const verifiedCoverQuote=computed(()=>destinationQuote(props.destination));
@@ -55,7 +62,21 @@ const travelTitle=computed(()=>language.value==='zh'?`${displayName.value}，${s
 function scrollToJourney(){document.getElementById('journey-route')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});}
 function orderOf(event){return mapPlaces.value.find(p=>p.id===event.place?.id)?.sequence||'';}
 
-watch(pace,(next,previous)=>{if(!Object.keys(settings.value.lockedSlots||{}).length)return;const original=variants.value.find(p=>p.id===previous);if(!original)return;const preservedDays=Object.fromEntries(original.days.filter(d=>d.events.some(e=>Boolean(settings.value.lockedSlots?.[e.id]))).map(d=>[d.date,d]));const rebuilt=generateItineraries(eligible.value,{...settings.value,preservedDays}).find(p=>p.id===next);variants.value=variants.value.map(p=>p.id===next?rebuilt:p);});
+function switchPace(id){
+ if(id===pace.value)return;
+ const config=settings.value;
+ if(!props.readOnly&&Object.keys(config.lockedSlots||{}).length){
+  const preservedDays=Object.fromEntries(current.value.days.filter(day=>day.events.some(event=>config.lockedSlots[event.id])).map(day=>[day.date,day]));
+  const rebuilt=generateItineraries(eligible.value,{...config,preservedDays}).find(plan=>plan.id===id);
+  const updated=variants.value.map(plan=>plan.id===id?rebuilt:plan);
+  if(!rebuilt||rebuilt.days.some(day=>!day.items.length||day.conflicts?.length||day.diversityConflict)||comparePaces(updated)?.distinct===false){
+   scheduleError.value=language.value==='zh'?'当前锁定时段下无法切换到另一种独立方案。':'The locked time slots prevent switching to a distinct plan.';
+   return;
+  }
+  snapshot();variants.value=updated;
+ }else if(!props.readOnly)snapshot();
+ active.value='';pace.value=id;
+}
 const current=computed(()=>variants.value.find(p=>p.id===pace.value));
 const pacePair=computed(()=>comparePaces(variants.value));
 const visiblePaces=computed(()=>pacePair.value?.distinct===false?variants.value.filter(plan=>plan.id===pace.value):variants.value);
@@ -322,7 +343,7 @@ async function replan(){
 }
 function select(id){active.value=id;document.getElementById('stop-'+id)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'nearest'});}
 
-function exportSnapshot(){return JSON.parse(JSON.stringify({version:1,routeId:routeId.value,destination:props.destination,settings:{...settings.value,pace:pace.value,weather:weatherState.value.data},places:[...new Map([...props.places,...current.value.days.flatMap(day=>day.items.map(item=>item.place))].map(place=>[place.id,place])).values()],plan:{...current.value,quality:quality.value},presentation:presentation.value,savedAt:new Date().toISOString()}));}
+function exportSnapshot(){return JSON.parse(JSON.stringify({version:1,routeId:routeId.value,destination:props.destination,settings:{...settings.value,pace:pace.value,weather:weatherState.value.data},places:[...new Map([...props.places,...current.value.days.flatMap(day=>day.items.map(item=>item.place))].map(place=>[place.id,place])).values()],plan:{...current.value,quality:quality.value},variants:variants.value,presentation:presentation.value,savedAt:new Date().toISOString()}));}
 const exportMessage=ref(''), exportingPdf=ref(false);
 async function exportPdf(){
  if(exportingPdf.value)return;
@@ -370,7 +391,7 @@ defineExpose({exportSnapshot,persist});
 </section>
 <section id="journey-route" class="journey-route"><header class="journal-section-heading"><div><span class="section-kicker">YOUR JOURNEY</span><h2>{{language==='zh'?'旅行路线':'Your route'}}</h2></div><div v-if="eligible.length" class="trip-actions"><button v-if="settings.hotel" class="outline" :disabled="readOnly" @click="snapshot();settings={...settings,hotelLocked:!settings.hotelLocked}">{{settings.hotelLocked?'解锁酒店':'锁定酒店'}}</button><button class="primary" v-if="!readOnly" :disabled="replanning" @click="replan">{{t('planner.replan')}}</button></div></header>
 <p v-if="places.some(p=>p.source==='opentripmap')" class="data-notice"><a href="https://opentripmap.com" target="_blank" rel="noopener">OpenTripMap · ODbL</a></p><p class="data-notice" v-if="pending.length">{{t('planner.pending')}} {{pending.join(' / ')}}</p>
-<p v-if="places.some(p=>p.source==='openstreetmap')" class="data-notice"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL</a></p><div class="trip-paces"><button v-for="plan in visiblePaces" :key="plan.id" :class="{selected:pace===plan.id}" :aria-pressed="pace===plan.id" :disabled="readOnly" @click="snapshot();pace=plan.id;active=''">{{t('planner.paces.'+plan.id)}}</button></div>
+<p v-if="places.some(p=>p.source==='openstreetmap')" class="data-notice"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL</a></p><div class="trip-paces"><button v-for="plan in visiblePaces" :key="plan.id" :class="{selected:pace===plan.id}" :aria-pressed="pace===plan.id" @click="switchPace(plan.id)">{{t('planner.paces.'+plan.id)}}</button></div>
 
 <details v-if="current.unplacedMust.length" class="data-notice" open><summary>{{t('planner.unplaced')}} {{current.unplacedMust.map(nameFor).join(' / ')}}</summary><p v-for="item in current.unplacedDetails" :key="item.id">{{item.name}} · {{item.attempts.map(a=>a.date+': '+a.conflicts.map(c=>c==='capacity'?(language==='zh'?'剩余时段不足，请增加天数或减少其他必去景点':'Insufficient remaining slots; add days or reduce other must-visits'):c==='missingPlace'?(language==='zh'?'地点数据无效，请重新选择':'Invalid place data; select again'):t('planner.conflicts.'+c)).join(', ')+(a.overflow?' +'+a.overflow+' min':'')).join(' / ')}}</p></details>
 <nav class="trip-days"><button v-for="(d,i) in current.days" :key="d.day" :aria-pressed="dayIndex===i" :class="{selected:dayIndex===i}" @click="dayIndex=i;active=''">DAY {{String(d.day).padStart(2,'0')}}<small>{{d.date}}</small></button></nav>

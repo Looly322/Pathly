@@ -35,14 +35,15 @@ def suggest_itinerary(payload, send=urlopen):
         log('not_called', 'busy')
         return {'days': None}
     try:
+        both = payload.get('bothPaces') is True
         body = {
             'model': os.getenv('DEEPSEEK_MODEL', '').strip() or 'deepseek-flash',
             'thinking': {'type': 'disabled'},
             'response_format': {'type': 'json_object'},
-            'max_tokens': 1600,
+            'max_tokens': 3000 if both else 1600,
             'messages': [
                 {'role': 'system', 'content': (
-                    'Return JSON {"days":[["candidate-id"]],"themes":["short theme for the day"]}. '
+                    ('Return JSON {"plans":{"relaxed":{"days":[["candidate-id"]],"themes":[]},"efficient":{"days":[["candidate-id"]],"themes":[]}}}. Plan both independently from the same candidates. ' if both else 'Return JSON {"days":[["candidate-id"]],"themes":["short theme for the day"]}. ') +
                     'Each array is one day, in visit order. Return exactly the requested number of days. '
                     'Use only candidate IDs, each at most once, and include every mustId. '
                     'Choose a feasible number of stops for the pace, daily hours and travel times. '
@@ -56,13 +57,20 @@ def suggest_itinerary(payload, send=urlopen):
         req = Request('https://api.deepseek.com/chat/completions', data=json.dumps(body).encode(),
                       headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
         log('request_started', 'upstream', {'candidates': len(candidates)})
-        with send(req, timeout=8) as response:
+        with send(req, timeout=11 if both else 8) as response:
             result = json.loads(response.read(65536))
         choice = result['choices'][0]
         if choice.get('finish_reason') != 'stop':
             log('validation_failed', 'incomplete_response')
             return {'days': None}
         content = json.loads(choice['message']['content'])
+        if both:
+            plans = content.get('plans')
+            if not isinstance(plans, dict):
+                return {'plans': {}}
+            return {'plans': {pace: {'days': plan['days'], 'themes': plan.get('themes')}
+                              for pace in ('relaxed', 'efficient')
+                              if isinstance(plan := plans.get(pace), dict) and isinstance(plan.get('days'), list)}}
         days = content.get('days')
         if not isinstance(days, list):
             log('validation_failed', 'invalid_days')
