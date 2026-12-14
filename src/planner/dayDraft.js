@@ -1,7 +1,7 @@
 import {scheduleDay, clock, minutes} from './planner.js';
 import {travelBetween} from './travel.js';
 import {openingSlot} from './feasibility.js';
-import {samePlace} from './identity.js';
+import {matchWish,samePlace} from './identity.js';
 import {mealDuration} from './dining.js';
 import {editMessage} from './editMessages.js';
 
@@ -24,6 +24,7 @@ export function createDayDraft(day, settings) {
     meals: dayMeals(day),
     mealTimes: Object.fromEntries(mealSlots.map(([slot])=>[slot,{...settings.mealTimesByDate?.[day.date]?.[slot]}])),
     moves: [],
+    removedRequired: [],
   };
 }
 
@@ -223,8 +224,21 @@ export function recalculateDay(plan, config, date, draft) {
       : (original.intentionalRepeats || []).filter(id => items.some(item => item.place.id === id));
     updates.set(dayDate, {...original, ...schedule, intentionalRepeats, userEdited: true, transportReviewed: true, conflictOrigin: null});
   }
+  const days=plan.days.map(day=>updates.get(day.date)||day);
+  const removed=(draft.removedRequired||[]).filter(place=>!days.some(day=>day.items.some(item=>samePlace(item.place,place))));
+  const removedIds=new Set(removed.flatMap(place=>[place.id,...(place.duplicateIds||[])]));
+  const previousPlaces=plan.days.flatMap(day=>day.items.map(item=>item.place));
+  const nextSettings=removed.length?{
+    ...config,
+    mustIds:(config.mustIds||[]).filter(id=>!removedIds.has(id)),
+    mustPlaces:(config.mustPlaces||[]).filter(place=>!removed.some(other=>samePlace(place,other))),
+    wishlist:(config.wishlist||[]).filter(name=>{
+      const matches=matchWish(previousPlaces,name);
+      return !matches.length||!matches.every(place=>removed.some(other=>samePlace(place,other)));
+    }),
+  }:config;
   return {
-    plan: {...plan, days: plan.days.map(day => updates.get(day.date) || day)},
-    settings: {...config, mealTimesByDate, lockedSlots: locks, visitPreferences},
+    plan: {...plan, days},
+    settings: {...nextSettings, mealTimesByDate, lockedSlots: locks, visitPreferences},
   };
 }

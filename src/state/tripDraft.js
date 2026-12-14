@@ -15,3 +15,12 @@ export function updateDraft(form){resetting=true;Object.assign(tripDraft,JSON.pa
 export function newDraft(){resetting=true;for(const k of Object.keys(tripDraft))delete tripDraft[k];Object.assign(tripDraft,defaults());resetting=false;saveDraft();}
 let resetting=false;
 watch(tripDraft,()=>{if(resetting)return;const end=endDate(tripDraft);if(tripDraft.endDate!==end){tripDraft.endDate=end;return;}if(typeof localStorage!=='undefined')saveDraft();},{deep:true,flush:'sync'});
+
+export function saveDraftHotel(hotel){
+ try{writeDraft({...tripDraft,hotel},localStorage);}
+ catch{draftError.value='草稿未保存：本地存储不可用或空间不足。 / Draft not saved: storage unavailable or full.';return false;}
+ resetting=true;
+ try{tripDraft.hotel=hotel;}finally{resetting=false;}
+ draftError.value='';
+ return true;
+}

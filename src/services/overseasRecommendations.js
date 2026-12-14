@@ -9,11 +9,11 @@ import {haversineDistance} from '../utils/geo.js';
 import {reviewedLandmarks} from '../data/destinationResearch.js';
 
 const nameKey=name=>String(name||'').normalize('NFKD').replace(/\p{Mark}/gu,'').toLowerCase().replace(/[^\p{Letter}\p{Number}]/gu,'');
-export async function recommendOverseas(settings,city,request=fetch,{exclude,limit,nearbyAreas}={}){
+export async function recommendOverseas(settings,city,request=fetch,{exclude,limit,nearbyAreas,initialPool=false}={}){
  try{
   const response=await request('/api/itinerary/recommend',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(20500),
    body:JSON.stringify({city:city.canonicalName||city.city||city.displayName,country:city.country||city.countryCode,countryCode:city.countryCode,days:Number(settings.days),interests:settings.classicMode?[]:settings.interests,classic:settings.classicMode,
-    sources:settings.destinationResearch?.sources,exclude,limit,nearbyAreas,pace:settings.pace,date:settings.date,walking:settings.walking,transport:settings.transport,hotelArea:settings.hotel?.address,
+    sources:settings.destinationResearch?.sources,exclude,limit,nearbyAreas,initialPool,pace:settings.pace,date:settings.date,walking:settings.walking,transport:settings.transport,hotelArea:settings.hotel?.address,
     must:[...(settings.wishlist||[]),...(settings.mustPlaces||[]).map(p=>p.name)]})});
   const {recommendations}=response.ok?await response.json():{};
   return Array.isArray(recommendations)?recommendations:[];
@@ -49,8 +49,9 @@ export function matchOverseasRecommendations(places,recommendations,mustIds=[],u
  return dedupePlaces([...selected.values(),...places.filter(p=>!selected.has(p.id)&&(!lowValueAutomaticPlace(p)||requestedPlace(p,{mustIds})))],mustIds);
 }
 
+const verifiedPlacesCache=new Map(),placeLookupCache=new Map();
 export async function verifyOverseasLandmarks(destination,recommendations,{
- search=searchPlaces,read=apiJson,isCurrent=()=>true,timeout,
+ search=searchPlaces,read=apiJson,isCurrent=()=>true,timeout,onMetrics,
 }={}){
  const domestic=destination.countryCode==='CN';
  const city=[destination.city,destination.displayName,destination.canonicalName].find(name=>/[\u3040-\u30ff\u3400-\u9fff]/u.test(name||''))||destination.city||destination.canonicalName||destination.displayName;
@@ -58,6 +59,23 @@ export async function verifyOverseasLandmarks(destination,recommendations,{
  const {latitude,longitude,countryCode}=destination;
  const verified=new Map();
  const remaining=[];
+ const requests=new Map();
+ let hits=0,lookups=0;
+ function lookupOnce(key,load,cacheable){
+  const stableKey=cacheable?JSON.stringify([destination.id,countryCode,latitude,longitude,key]):null;
+  const cached=stableKey&&placeLookupCache.get(stableKey);
+  if(cached&&cached.until>Date.now()){hits++;return cached.value;}
+  if(requests.has(key)){hits++;return requests.get(key);}
+  lookups++;
+  const job=load().then(value=>{
+   if(stableKey&&isCurrent()){
+    if(placeLookupCache.size>=800)placeLookupCache.delete(placeLookupCache.keys().next().value);
+    placeLookupCache.set(stableKey,{value,until:Date.now()+300000});
+   }
+   return value;
+  }).catch(error=>{requests.delete(key);throw error;});
+  requests.set(key,job);return job;
+ }
  for(const item of recommendations){
   if(!item.manual&&lowValueAutomaticPlace(item))verified.set(item,{status:'excluded',code:'LOW_VALUE_ENTITY',attempts:[]});
   else remaining.push(item);
@@ -69,9 +87,12 @@ export async function verifyOverseasLandmarks(destination,recommendations,{
    const item=remaining.shift();
    const aliases=item.aliases||[];
    const english=aliases.find(name=>typeof name==='string'&&/^[\p{Script=Latin}\d .’'&-]+$/u.test(name));
-   const priority=domestic?[item.nameZh,item.name,english]:[item.name,english,item.nameZh];
+   const priority=domestic?[item.nameZh,item.name,english]:[item.name,english,...aliases,item.nameZh];
    const names=[...new Map([...priority,...aliases].filter(name=>typeof name==='string'&&name.length<=120&&nameKey(name))
     .map(name=>[nameKey(name),name])).values()];
+   const cacheKey=!item.manual&&search===searchPlaces&&read===apiJson?JSON.stringify([destination.id,countryCode,latitude,longitude,names.map(nameKey)]):null;
+   const saved=cacheKey&&verifiedPlacesCache.get(cacheKey);
+   if(saved&&saved.until>Date.now()){hits++;verified.set(item,saved.result);continue;}
    let result={status:'skipped',code:'LOOKUP_BUDGET'};
    const attempts=[];
    let hadMapResponse=false;
@@ -83,7 +104,7 @@ export async function verifyOverseasLandmarks(destination,recommendations,{
       nextAmapQuery=Date.now()+delay+425;
       if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
       if(Date.now()>=deadline)break;
-      const found=await search(city,name,{cityCode:destination.adcode,pageSize:10,timeout:Math.max(1,Math.min(4200,deadline-Date.now()))});
+      const found=await lookupOnce(nameKey(name),()=>search(city,name,{cityCode:destination.adcode,pageSize:10,timeout:Math.max(1,Math.min(4200,deadline-Date.now()))}),Boolean(cacheKey));
       const cityPrefix=nameKey(city).replace(/市$/u,'');
       const key=value=>{const normalized=nameKey(value);return normalized.startsWith(cityPrefix)&&normalized.length>cityPrefix.length?normalized.slice(cityPrefix.length):normalized;};
       const expected=new Set(names.map(key).filter(Boolean));
@@ -106,7 +127,7 @@ export async function verifyOverseasLandmarks(destination,recommendations,{
       continue;
      }
      const params=new URLSearchParams({name,city,cityAliases,latitude,longitude,countryCode,aliases:[...names,item.nameZh].join('|')});
-     const data=await read('/api/geoapify/places?'+params,{timeout:Math.max(1,Math.min(5200,deadline-Date.now()))});
+     const data=await lookupOnce(params.toString(),()=>read('/api/geoapify/places?'+params,{timeout:Math.max(1,Math.min(5200,deadline-Date.now()))}),Boolean(cacheKey));
      if(!['matched','empty','mismatch','ambiguous'].includes(data.status))throw Error('API_INVALID_RESPONSE');
      const place=data.status==='matched'&&data.places?.length===1?normalizePlace(data.places[0],destination):null;
      hadMapResponse=true;
@@ -122,10 +143,16 @@ export async function verifyOverseasLandmarks(destination,recommendations,{
      if(['GEOAPIFY_KEY_MISSING','GEOAPIFY_HTTP_401','GEOAPIFY_HTTP_403','GEOAPIFY_HTTP_429'].includes(error.message))break;
     }
    }
-   verified.set(item,{...result,attempts});
+   const match={...result,attempts};
+   verified.set(item,match);
+   if(cacheKey&&result.status==='matched'&&isCurrent()){
+    if(verifiedPlacesCache.size>=500)verifiedPlacesCache.delete(verifiedPlacesCache.keys().next().value);
+    verifiedPlacesCache.set(cacheKey,{result:match,until:Date.now()+3600000});
+   }
   }
  }
  await Promise.all(Array.from({length:Math.min(6,remaining.length)},lookup));
+ onMetrics?.({hits,lookups});
  return verified;
 }
 
@@ -156,7 +183,9 @@ export async function discoverRecommendations(settings,destination,{research=res
   && !(settings.transport&&settings.transport!=='transit');
  const destinationResearch=await research(destination,settings,fetch,true);
  const config={classicMode,destinationResearch,tourismGate:true};
- const recommendations=await recommend({...settings,...config},destination);
+ const days=Number(settings.days)||1;
+ const limit=days<=4?Math.max(9,days*3+1):Math.min(32,days*4+2);
+ const recommendations=await recommend({...settings,...config},destination,fetch,{limit,initialPool:true});
  const candidates=[...recommendations,...reviewedLandmarks(destination)];
  const seen=new Set();
  return {config,modelCount:recommendations.length,recommendations:candidates.filter(item=>{

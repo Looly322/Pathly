@@ -201,7 +201,7 @@ function includeMissingLandmarks(days,core,settings,pace){
      const items=[...remaining];items.splice(slot,0,candidate);
      if(galleryLimit(items,settings)||items.length>1&&!artTrip(settings)&&new Set(items.map(visitFamily)).size===1)continue;
      const trial=scheduleDay(items,local,pace,meals);
-     if(trial.conflicts.length||!preservesLocks(day,trial,local)||trial.fatigue.travel>Math.max(day.fatigue.travel+25,65))continue;
+     if(trial.conflicts.length||(!fitsVisitTarget(trial,pace)&&!requestedPlace(candidate,settings))||!preservesLocks(day,trial,local)||trial.fatigue.travel>Math.max(day.fatigue.travel+25,65))continue;
      const weather=settings.weather?trial.events.filter(event=>event.kind==='ACTIVITY').reduce((total,event)=>total+eventWeather(event,day.date,settings.weather).score,0):0;
      const score=trial.fatigue.travel-day.fatigue.travel+weather+(position<0?0:45+preferenceScore(day.items[position].place,settings)*.12);
      if(!best||score<best.score)best={index,trial,score};
@@ -284,7 +284,7 @@ export function generateItineraries(candidatePlaces,settings,proposedDays=null,r
   const plans=Object.keys(PACES).map(pace=>{
     const used=new Set(),days=[],food=unique.filter(p=>p.category==='FOOD'&&!lowValueAutomaticPlace(p)&&!settings.mustIds?.includes(p.id));
     const artFocused=artTrip(settings);
-    const core=unique.filter(p=>(pace!=='relaxed'||verifiedProfile(p)?.key!=='xiangshan'||requestedPlace(p,settings)||settings.lockedSlots?.[p.id])&&sightseeingEligible(p,settings)&&(!p.isOutskirts||settings.mustIds?.includes(p.id))&&(p.category!=='FOOD'||settings.mustIds?.includes(p.id))&&(p.category!=='CAFE'||settings.interests.includes('FOOD')||settings.mustIds?.includes(p.id)));
+    const core=unique.filter(p=>(pace!=='relaxed'||visitDuration(p,settings,pace)<=PACES.relaxed.maxVisit||requestedPlace(p,settings)||settings.lockedSlots?.[p.id]||p.reservation||p.reservationRequired)&&sightseeingEligible(p,settings)&&(!p.isOutskirts||settings.mustIds?.includes(p.id))&&(p.category!=='FOOD'||settings.mustIds?.includes(p.id))&&(p.category!=='CAFE'||settings.interests.includes('FOOD')||settings.mustIds?.includes(p.id)));
     const classics=core.filter(place=>place.research?.evidence||Number.isInteger(place.recommendationRank));
     const webClassics=classics.filter(place=>place.webDiscovery&&dates.some(date=>!scheduleDay([place],{...settings,planningDate:date},pace).conflicts.length));
     const classicTarget=Math.min(classics.length,Number(settings.days));
@@ -410,7 +410,7 @@ export function generateItineraries(candidatePlaces,settings,proposedDays=null,r
       const available=core.filter(p=>!taken.some(q=>samePlace(p,q)||containedBy(p,q)||containedBy(q,p)));
       const schedule=items=>scheduleDay(items,{...settings,planningDate:day.date,assignedMeals:day.mealAssignments},pace);
       const trials=available.map(p=>schedule([p]));
-      const feasible=trials.filter(trial=>!trial.conflicts.length).sort((a,b)=>
+      const feasible=trials.filter(trial=>!trial.conflicts.length&&(requestedPlace(trial.items[0].place,settings)||fitsVisitTarget(trial,pace))).sort((a,b)=>
         (b.items[0].place.research?.evidence?30:0)-(a.items[0].place.research?.evidence?30:0)+a.fatigue.travel-b.fatigue.travel);
       if(feasible.length){days[index]={...day,...feasible[0]};continue;}
       days[index]={...day,emptyReasons:available.length?[...new Set(trials.flatMap(t=>t.conflicts))]:['noCandidates']};
@@ -426,7 +426,7 @@ export function generateItineraries(candidatePlaces,settings,proposedDays=null,r
         const near=p=>Math.min(...items.filter((_,j)=>i!==j).map(other=>travelBetween(other.place,p,settings).minutes));
         for(const p of [...alternatives].sort((a,b)=>near(a)-near(b)).slice(0,12)){
           const trial=scheduleDay(items.map((value,j)=>i===j?p:value),{...settings,planningDate:day.date,assignedMeals:day.mealAssignments},pace);
-          if(!trial.conflicts.length&&preservesLocks(day,trial,settings)&&trial.fatigue.travel<=day.fatigue.travel+20&&(!best||trial.fatigue.travel<best.fatigue.travel))best=trial;
+          if(!trial.conflicts.length&&fitsVisitTarget(trial,pace)&&preservesLocks(day,trial,settings)&&trial.fatigue.travel<=day.fatigue.travel+20&&(!best||trial.fatigue.travel<best.fatigue.travel))best=trial;
         }
       }
       if(best)days[index]={...day,...best};
@@ -524,6 +524,16 @@ export function generateItineraries(candidatePlaces,settings,proposedDays=null,r
             &&visitMinutes(trial)<visitMinutes(day));
         if(!next)break;
         day={...day,...next};
+      }
+      if(visitMinutes(day)>PACES.relaxed.maxVisit){
+        const protectedItems=day.items.filter(({place})=>requestedPlace(place,settings)||settings.lockedSlots?.[place.id]||place.reservation||place.reservationRequired);
+        const used=days.filter(other=>other.date!==day.date).flatMap(other=>other.items.map(item=>item.place));
+        const replacements=core.filter(place=>!day.items.some(item=>samePlace(place,item.place))
+          &&!used.some(other=>samePlace(place,other)||containedBy(place,other)||containedBy(other,place)))
+          .sort((a,b)=>preferenceScore(b,settings)-preferenceScore(a,settings));
+        const trial=replacements.map(place=>scheduleDay([...protectedItems,place],local,pace,meals))
+          .find(candidate=>!candidate.conflicts.length&&fitsVisitTarget(candidate,pace)&&preservesLocks(original,candidate,local));
+        if(trial)day={...day,...trial,diversityConflict:false};
       }
       days[index]=day;
     }

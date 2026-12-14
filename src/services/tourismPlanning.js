@@ -9,7 +9,7 @@ import {travelBetween} from '../planner/travel.js';
 import {visitProfile,VISIT_TYPES,containedBy} from '../planner/visitDuration.js';
 import {assessWeather} from '../planner/weatherRisk.js';
 
-const verifiedByTrip=new Map();
+const verifiedByTrip=new Map(),assessmentCache=new Map(),assessmentPending=new Map();
 const roleTypes={district:'district',viewpoint:'viewpoint',garden:'cityPark',religious_site:'religious',museum:'museum',historic_site:'historicBuilding',landmark:'landmark',market:'district'};
 
 export function tourismFailureMessage(error,lang){
@@ -66,11 +66,28 @@ const paceGap=(plan)=>plan?.days.reduce((total,day)=>{
  return total+Math.max(0,pace.minVisit-actual,actual-pace.maxVisit);
 },0)??Infinity;
 
-export async function planWithTourismResearch(destination,config,{trace,isCurrent=()=>true,weather,previous=[]}={}){
- const discovery=await discoverRecommendations(config,destination);
+export async function planWithTourismResearch(destination,config,{trace,isCurrent=()=>true,weather,previous=[],onStage=()=>{}}={}){
+ const timings=[],metrics={verificationHits:0,verificationLookups:0,assessmentHits:0,assessmentRequests:0};
+ const started=performance.now();
+ const measure=async (phase,run)=>{
+  const at=performance.now();
+  try{return await run();}finally{timings.push([phase,Math.round(performance.now()-at)]);}
+ };
+ const mapMetrics=({hits,lookups})=>{metrics.verificationHits+=hits;metrics.verificationLookups+=lookups;};
+ let computed;
+ const calculate=(places,settings,proposal)=>{
+  if(!proposal&&computed?.places===places&&computed.settings===settings&&computed.routes===settings.routes)return computed.plans;
+  const at=performance.now(),plans=generateItineraries(places,settings,proposal);
+  timings.push(['schedule',Math.round(performance.now()-at)]);
+  if(!proposal)computed={places,settings,routes:settings.routes,plans};
+  return plans;
+ };
+ onStage('recommend');
+ const discovery=await measure('recommend',()=>discoverRecommendations(config,destination));
  if(!isCurrent())return null;
  const manualNames=(config.wishlist||[]).map(name=>({name,nameZh:name,aliases:[],manual:true}));
- const verification=await verifyOverseasLandmarks(destination,[...manualNames,...discovery.recommendations],{isCurrent});
+ onStage('verify');
+ const verification=await measure('verify',()=>verifyOverseasLandmarks(destination,[...manualNames,...discovery.recommendations],{isCurrent,onMetrics:mapMetrics}));
  if(!isCurrent())return null;
  const known=dedupePlaces([...(config.mustPlaces||[]),...previous.filter(place=>requestedPlace(place,config))],config.mustIds);
  const unresolved=[];
@@ -101,16 +118,43 @@ export async function planWithTourismResearch(destination,config,{trace,isCurren
  let supplementCount=0;
  const assessed=new Map(),durationAudit=[],overlaps=[];
  async function assessPlaces(){
-  for(let index=0;index<places.length&&isCurrent();index+=26){
-   const batch=places.slice(index,index+26).filter(place=>!assessed.has(place.id));
-   if(!batch.length)continue;
-   const response=await reviewVisit('durations',{trace,city:destination.displayName,candidates:batch.map(durationEvidence)});
-   if(!isCurrent())return;
-   const rows=new Map((response.durations||[]).map(row=>[row.id,row]));
-   overlaps.push(...(response.overlaps||[]));
-   for(const place of batch)assessed.set(place.id,rows.get(place.id)||null);
-   durationAudit.push({status:response.status,requested:batch.length,returned:rows.size});
+  onStage('duration');
+  const pending=places.filter(place=>!assessed.has(place.id)).sort((a,b)=>a.id.localeCompare(b.id));
+  const batches=Array.from({length:Math.ceil(pending.length/18)},(_,index)=>pending.slice(index*18,index*18+18));
+  let index=0;
+  async function worker(){
+   while(index<batches.length&&isCurrent()){
+    const batch=batches[index++],candidates=batch.map(durationEvidence);
+    const cacheable=batch.every(place=>['amap','geoapify'].includes(place.source)&&!requestedPlace(place,settings));
+    const cacheKey=cacheable?JSON.stringify([destination.id,candidates]):null;
+    const saved=cacheKey&&assessmentCache.get(cacheKey);
+    let response;
+    if(saved&&saved.until>Date.now()){metrics.assessmentHits+=batch.length;response=saved.response;}
+    else{
+     let job=cacheKey&&assessmentPending.get(cacheKey);
+     if(!job){
+      metrics.assessmentRequests++;
+      job=measure('duration',()=>reviewVisit('durations',{trace,city:destination.displayName,candidates}));
+      if(cacheKey){
+       assessmentPending.set(cacheKey,job);
+       job.then(result=>{
+        assessmentPending.delete(cacheKey);
+        if(result.status!=='ready'||result.durations?.length!==batch.length)return;
+        if(assessmentCache.size>=100)assessmentCache.delete(assessmentCache.keys().next().value);
+        assessmentCache.set(cacheKey,{response:result,until:Date.now()+86400000});
+       });
+      }
+     }else metrics.assessmentHits+=batch.length;
+     response=await job;
+    }
+    if(!isCurrent())return;
+    overlaps.push(...(response.overlaps||[]));
+    const rows=new Map((response.durations||[]).map(row=>[row.id,row]));
+    for(const place of batch)assessed.set(place.id,rows.get(place.id)||null);
+    durationAudit.push({status:response.status,requested:batch.length,returned:rows.size});
+   }
   }
+  await Promise.all([worker(),worker()]);
   places=collapseVisitOverlaps(places.map(place=>assessed.get(place.id)?{...place,durationAssessment:assessed.get(place.id)}:place),
    overlaps,place=>requestedPlace(place,settings)||Boolean(settings.lockedSlots?.[place.id]));
 
@@ -118,11 +162,12 @@ export async function planWithTourismResearch(destination,config,{trace,isCurren
  async function supplement({nearbyAreas,limit=1}={}){
   if(supplementCount>=limit||!isCurrent())return [];
   supplementCount++;
-  const returned=await recommendOverseas({...settings,destinationResearch:{sources:[]}},destination,fetch,{
+  onStage('supplement');
+  const returned=await measure('supplement',()=>recommendOverseas({...settings,destinationResearch:{sources:[]}},destination,fetch,{
    exclude:[...new Set([...places.map(place=>place.name),...attemptedNames])],
    nearbyAreas,
    limit:Math.max(5,Math.min(12,Number(settings.days)*2)),
-  });
+  }));
   if(!isCurrent())return;
   for(const row of returned)attemptedNames.add(row.name);
   const recommendations=returned.filter(row=>{
@@ -130,24 +175,25 @@ export async function planWithTourismResearch(destination,config,{trace,isCurren
    if(names.some(name=>attempted.has(name)))return false;
    names.forEach(name=>attempted.add(name));return true;
   });
-  const results=await verifyOverseasLandmarks(destination,recommendations,{isCurrent,timeout:15000});
-  const added=candidates({config:{...discovery.config},recommendations},results);
+  const results=await measure('verify',()=>verifyOverseasLandmarks(destination,recommendations,{isCurrent,timeout:15000,onMetrics:mapMetrics}));
+  const added=candidates({config:{...discovery.config},recommendations},results).filter(place=>!places.some(existing=>samePlace(existing,place)));
   const previous=places.length;
   places=join(places,added);
   console.debug('Pathly supplemental candidates',{returned:returned.length,lookups:results.size,verified:added.length,added:places.length-previous,total:places.length});
   return added;
  }
- if(places.length<Math.min(14,Number(settings.days)*2))await supplement();
+
  if(!isCurrent())return null;
  await assessPlaces();
  if(!isCurrent())return null;
- let initial=generateItineraries(places,settings);
- if(!supplementCount&&(!initial.some(feasible)||initial.some(plan=>paceGap(plan)>0)||!comparePaces(initial)?.distinct||comparePaces(initial).gap<120)){
+ onStage('schedule');
+ let initial=calculate(places,settings);
+ if(!supplementCount&&(!initial.every(feasible)||!comparePaces(initial)?.distinct)){
   await supplement();
   if(!isCurrent())return null;
   await assessPlaces();
   if(!isCurrent())return null;
-  initial=generateItineraries(places,settings);
+  initial=calculate(places,settings);
  }
  if(!isCurrent())return null;
  if(!places.length)throw Error('TOURISM_CANDIDATES_UNAVAILABLE');
@@ -156,13 +202,17 @@ export async function planWithTourismResearch(destination,config,{trace,isCurren
   throw Error('TOURISM_SCHEDULE_UNAVAILABLE',{cause:{date:day?.date}});
  }
  const report=(status,reason,details)=>itineraryDiagnostic(trace,status,reason,details);
- const [proposal,routes]=await Promise.all([
-  requestItinerarySuggestion(places,settings,fetch,trace,destination),
-  existingRoutes(places,destination,settings,isCurrent),
+ const paceIds=Object.keys(PACES);
+ onStage('routes');
+ const [proposals,routes]=await Promise.all([
+  measure('proposal',()=>requestItinerarySuggestion(places,settings,fetch,trace,destination,{bothPaces:true})),
+  measure('routes',()=>existingRoutes(places,destination,settings,isCurrent)),
  ]);
  if(!isCurrent())return null;
- settings.routes={...settings.routes,...routes};
- let variants=generateItineraries(places,settings);
+ const routeSettings=Object.keys(routes).length?{...settings,routes:{...settings.routes,...routes}}:settings;
+ onStage('schedule');
+ let variants=calculate(places,routeSettings);
+ settings.routes=routeSettings.routes;
  const rank=plan=>{
   const items=plan.days.flatMap(day=>day.items.map(item=>item.place));
   const pacePenalty=plan.id==='relaxed'?0:plan.days.reduce((sum,day)=>{
@@ -174,16 +224,23 @@ export async function planWithTourismResearch(destination,config,{trace,isCurren
    -(settings.weather?assessWeather(plan,settings.weather).score:0);
  };
  const allowed=new Set(places.map(place=>place.id));
- if(proposal&&proposal.days.length===Number(settings.days)&&proposal.days.every(day=>Array.isArray(day)&&day.every(id=>allowed.has(id)))&&
-  new Set(proposal.days.flat()).size===proposal.days.flat().length){
-  const proposed=generateItineraries(places,settings,proposal);
-  const preferred=proposed.find(plan=>plan.id===settings.pace);
-  variants=variants.map(plan=>plan.id===settings.pace&&preferred&&rank(preferred)>=rank(plan)?preferred:plan);
-  const used=Boolean(preferred&&variants.find(plan=>plan.id===settings.pace)===preferred&&feasible(preferred));
-  const retained=used?preferred.days.reduce((count,day,index)=>count+day.items.filter(({place})=>proposal.days[index].includes(place.id)).length,0):0;
-  report(used?'adopted':'validation_failed',used?'regional_draft':'regional_draft_infeasible_or_lower_quality',
-   {returned:proposal.days.flat().length,adopted:retained});
- }else if(proposal)report('validation_failed','regional_draft_invalid_ids');
+ const options=new Map(variants.map(plan=>[plan.id,[plan]]));
+ const byPace=new Map();
+ for(const pace of paceIds){
+  const proposal=proposals?.[pace];
+  if(!proposal||!Array.isArray(proposal.days)||proposal.days.length!==Number(settings.days)||
+     !proposal.days.every(day=>Array.isArray(day)&&day.every(id=>allowed.has(id)))||
+     new Set(proposal.days.flat()).size!==proposal.days.flat().length)continue;
+  byPace.set(pace,proposal);
+  const proposed=calculate(places,{...settings,pace},proposal).find(plan=>plan.id===pace);
+  if(proposed&&feasible(proposed))options.get(pace).push(proposed);
+ }
+ const pairs=options.get('relaxed').flatMap(relaxed=>options.get('efficient').map(efficient=>[relaxed,efficient]));
+ const pair=pairs.filter(plans=>plans.every(feasible)&&comparePaces(plans)?.distinct)
+  .sort((a,b)=>a.reduce((total,plan)=>total+paceGap(plan),0)-b.reduce((total,plan)=>total+paceGap(plan),0)
+     ||b.reduce((total,plan)=>total+rank(plan),0)-a.reduce((total,plan)=>total+rank(plan),0))[0];
+ variants=pair||variants.map(plan=>options.get(plan.id).slice().sort((a,b)=>rank(b)-rank(a))[0]);
+ report(pair?'adopted':'validation_failed',pair?'distinct_pace_pair':'distinct_pace_pair_unavailable');
  const lowDays=plan=>plan.days.filter(day=>visitMinutes(day)<PACES.efficient.minVisit&&!settings.preservedDays?.[day.date]);
  const maxBatches=Number(settings.days)>=8?4:3;
  for(let batch=1;batch<maxBatches&&supplementCount<maxBatches;batch++){
@@ -193,12 +250,13 @@ export async function planWithTourismResearch(destination,config,{trace,isCurren
   const added=await supplement({nearbyAreas:[...new Set(anchors.map(place=>place.name))],limit:maxBatches});
   if(!isCurrent())return null;
   if(!added?.length)continue;
-  await assessPlaces();
-  if(!isCurrent())return null;
   const newPool=places.filter(place=>added.some(row=>row.id===place.id));
   const pairs=anchors.flatMap(anchor=>newPool.slice().sort((a,b)=>travelBetween(anchor,a,settings).minutes-travelBetween(anchor,b,settings).minutes)
      .slice(0,2).flatMap(place=>[[anchor,place],[place,anchor]]));
-  const addedRoutes=await collectRoutePairs(pairs,destination,settings,isCurrent,{budget:10000,maxRequests:12});
+  const [,addedRoutes]=await Promise.all([
+   assessPlaces(),
+   measure('routes',()=>collectRoutePairs(pairs,destination,settings,isCurrent,{budget:10000,maxRequests:12})),
+  ]);
   if(!isCurrent())return null;
   settings.routes={...settings.routes,...addedRoutes};
   const days=[...efficient.days];
@@ -211,7 +269,7 @@ export async function planWithTourismResearch(destination,config,{trace,isCurren
    if(visitMinutes(updated)>visitMinutes(day))days[index]=updated;
   }
   const local={...efficient,days,unused:places.filter(place=>!days.some(day=>day.items.some(item=>samePlace(item.place,place))))};
-  const retry=generateItineraries(places,settings,proposal).find(plan=>plan.id==='efficient');
+  const retry=calculate(places,{...settings,pace:'efficient'},byPace.get('efficient')).find(plan=>plan.id==='efficient');
   const relaxed=variants.find(plan=>plan.id==='relaxed');
   const candidates=[local,retry].filter(plan=>plan&&feasible(plan)&&comparePaces([relaxed,plan].filter(Boolean))?.distinct!==false)
    .sort((a,b)=>lowDays(a).length-lowDays(b).length||paceGap(a)-paceGap(b));
@@ -225,10 +283,11 @@ export async function planWithTourismResearch(destination,config,{trace,isCurren
  if(active){
   const scheduled=[...new Map(active.days.flatMap(day=>day.items.map(({place})=>[place.id,place]))).values()];
   const batches=Array.from({length:Math.ceil(scheduled.length/26)},(_,index)=>scheduled.slice(index*26,index*26+26));
-  const reviews=await Promise.all(batches.map(batch=>reviewVisit('final',{trace,city:destination.displayName,
+  onStage('review');
+  const reviews=await Promise.all(batches.map(batch=>measure('review',()=>reviewVisit('final',{trace,city:destination.displayName,
    settings:{pace:active.id,...PACES[active.id]},candidates:batch.map(durationEvidence),
    days:active.days.map(day=>({date:day.date,minutes:visitMinutes(day),free:day.free,travel:day.fatigue.travel,
-    visits:day.items.map(({place,duration})=>[place.id,duration])}))})));
+    visits:day.items.map(({place,duration})=>[place.id,duration])}))}))));
   if(!isCurrent())return null;
   const issues=reviews.flatMap(response=>response.issues||[]);
   const adjustments=new Map();
@@ -242,8 +301,8 @@ export async function planWithTourismResearch(destination,config,{trace,isCurren
   if(adjustments.size){
    const revisedPlaces=places.map(place=>adjustments.has(place.id)?{...place,durationAssessment:{...place.durationAssessment,
     range:[place.durationAssessment.range[0],adjustments.get(place.id),place.durationAssessment.range[2]]}}:place);
-   const revised=generateItineraries(revisedPlaces,settings,proposal).find(plan=>plan.id===active.id);
-   if(revised&&feasible(revised)&&paceGap(revised)<=paceGap(active)&&rank(revised)>=rank(active)){
+   const revised=calculate(revisedPlaces,{...settings,pace:active.id},byPace.get(active.id)).find(plan=>plan.id===active.id);
+   if(revised&&feasible(revised)&&paceGap(revised)<=paceGap(active)&&rank(revised)>=rank(active)&&comparePaces(variants.map(plan=>plan.id===active.id?revised:plan))?.distinct!==false){
     variants=variants.map(plan=>plan.id===active.id?revised:plan);applied=true;
    }
   }
@@ -260,5 +319,6 @@ export async function planWithTourismResearch(destination,config,{trace,isCurren
  verifiedByTrip.set(key,{at:Date.now(),places:places.filter(place=>!requestedPlace(place,settings))});
  console.debug('Pathly itinerary final review',{status:'ready',actualLegs:Object.keys(routes).length,days:describeDays(selected),durationAudit,finalAudit,paceComparison:comparePaces(available),paceDays:selected.days.map(day=>({date:day.date,minutes:visitMinutes(day),
   places:day.items.map(({place,duration})=>({name:place.name,duration,assessment:place.durationAssessment}))}))});
+ console.debug('Pathly performance',{trace,total:Math.round(performance.now()-started),timings,metrics,supplementCount});
  return {variants:available,places,settings,must,unresolved};
 }

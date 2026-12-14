@@ -1,7 +1,7 @@
 <script setup>
 import {onMounted,ref,useId} from 'vue';
 import {language} from '../i18n';
-defineProps({message:String,heading:String});
+defineProps({message:String,heading:String,buttonLabel:String,success:Boolean});
 const emit=defineEmits(['close']);
 const dialog=ref(null);
 const title=useId(), description=useId();
@@ -13,11 +13,11 @@ function close(){
 </script>
 
 <template>
- <dialog ref="dialog" class="schedule-error" role="alertdialog" :aria-labelledby="title" :aria-describedby="description" @cancel.prevent="close">
+ <dialog ref="dialog" class="schedule-error" :role="success?'dialog':'alertdialog'" :aria-labelledby="title" :aria-describedby="description" @cancel.prevent="close">
   <h2 :id="title">{{heading||(language==='zh'?'无法生成安排':'Unable to schedule')}}</h2>
   <p :id="description">{{message}}</p>
   <form method="dialog" @submit.prevent="close">
-   <button type="submit" class="primary" autofocus>{{heading?(language==='zh'?'关闭':'Close'):(language==='zh'?'返回修改':'Back to editing')}}</button>
+   <button type="submit" class="primary" autofocus>{{buttonLabel||(heading?(language==='zh'?'关闭':'Close'):(language==='zh'?'返回修改':'Back to editing'))}}</button>
   </form>
  </dialog>
 </template>
